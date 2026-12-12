@@ -94,6 +94,31 @@ config clashwrt 'config'
 	list bypass_net '224.0.0.0/4'
 	list bypass_net '240.0.0.0/4'
 
+	# Leave alone what something else has already decided about: packets
+	# carrying a firewall mark another package set ("value" or "value/mask"),
+	# or a DSCP class the sending application was given (a QoS policy on a PC
+	# that tags its torrent client, for one). Both apply to the LAN and to
+	# the router's own traffic.
+	# list bypass_mark '0x08000000/0x08000000'
+	# list bypass_dscp '4'
+	# Destination ports that go direct: a port or a range for TCP and UDP
+	# both, or one of them with 'tcp:' or 'udp:' in front. A connection to a
+	# fake-ip address is still proxied, it has nowhere else to go.
+	# list bypass_port '3389'
+	# list bypass_port 'udp:27000-27100'
+
+	# The router's own traffic. Off, what the router itself opens (apk, a
+	# bot, DDNS) leaves past mihomo. Turn it on when the router resolves
+	# names through mihomo with fake-ip, or its programs get addresses they
+	# cannot reach. Needs a mode with a tun; TCP and UDP both go through it.
+	option router_proxy '0'
+	# What stays direct even then, by the user it runs as or by its procd
+	# service (a cgroup under services/). A service that is not running is
+	# skipped.
+	# list router_bypass_user 'dnsmasq'
+	# list router_bypass_user 'ntp'
+	# list router_bypass_cgroup 'tailscale'
+
 	# Fail-open watchdog. When the proxy path stops working but the internet
 	# itself is fine, traffic goes direct until the path is healthy again,
 	# instead of the whole network going down with the VPN. On by default;

@@ -131,6 +131,12 @@ load_cfg() {
 	config_get bypass_net    config bypass_net    ""
 	config_get bypass_src    config bypass_src    ""
 	config_get extra_ports   config extra_ports   ""
+	config_get bypass_mark   config bypass_mark   ""
+	config_get bypass_dscp   config bypass_dscp   ""
+	config_get bypass_port   config bypass_port   ""
+	config_get router_proxy  config router_proxy  0
+	config_get router_bypass_user   config router_bypass_user   ""
+	config_get router_bypass_cgroup config router_bypass_cgroup ""
 	config_get set_mode      config bypass_set_mode off
 
 	MIHOMO_CONF="$mihomo_dir/config.yaml"
@@ -461,6 +467,15 @@ build_bypass() {
 	# marking happens.
 	nb add rule $TABLE mangle meta mark "$self_mark" return
 	nb add rule $TABLE mangle iifname != $lan_set return
+	# A LAN host answering a connection that came in through a port forward
+	# (a server, a torrent client) sends packets to a public address too;
+	# steering those into mihomo breaks the connection. Only those: a reply
+	# to a UDP packet mihomo itself delivered from a new remote (full cone)
+	# has to go back through mihomo. The same for the router's own
+	# addresses, the WAN one included, which bypass_net does not list.
+	nb add rule $TABLE mangle ct direction reply ct status dnat return
+	nb add rule $TABLE mangle fib daddr type { local, broadcast, anycast, multicast } return
+	build_bypass_marks mangle
 
 	local ports
 	ports="$(mihomo_ports)"
@@ -524,6 +539,169 @@ build_bypass() {
 	return 0
 }
 
+# Traffic something else has already decided about stays out of the proxy:
+# a firewall mark set by another package (bypass_mark, "value" or
+# "value/mask"), or a DSCP class the sending application was given
+# (bypass_dscp; a QoS policy on a PC that tags its torrent client, say), or
+# a destination port that should never be relayed (bypass_port; RDP, a game).
+# All are for the chain named in $1, the LAN's or the router's own.
+#
+# An address out of mihomo's fake-ip range exists only inside mihomo, so
+# what is sent to one cannot leave directly whatever it is tagged with;
+# those packets are left to the proxy.
+build_bypass_marks() {
+	local chain="$1" m d fake notfake=""
+
+	fake="$(fake_ip_net)"
+	[ -n "$fake" ] && notfake="ip daddr != $fake"
+
+	for m in $bypass_mark; do
+		case "$m" in
+			*/*) nb add rule $TABLE "$chain" meta mark and "${m#*/}" == "${m%/*}" $notfake return ;;
+			*)   nb add rule $TABLE "$chain" meta mark "$m" $notfake return ;;
+		esac
+	done
+
+	d="$(nft_set $bypass_dscp)"
+	[ -n "$d" ] && nb add rule $TABLE "$chain" ip dscp "{ $d }" $notfake return
+
+	# bypass_port: "3389" (TCP and UDP), "udp:53", "tcp:5000-5100"
+	local p tcp="" udp=""
+	for p in $bypass_port; do
+		case "$p" in
+			tcp:*) tcp="$tcp ${p#tcp:}" ;;
+			udp:*) udp="$udp ${p#udp:}" ;;
+			*)     tcp="$tcp $p"; udp="$udp $p" ;;
+		esac
+	done
+	tcp="$(nft_set $tcp)"; udp="$(nft_set $udp)"
+	[ -n "$tcp" ] && nb add rule $TABLE "$chain" tcp dport "{ $tcp }" $notfake return
+	[ -n "$udp" ] && nb add rule $TABLE "$chain" udp dport "{ $udp }" $notfake return
+	return 0
+}
+
+# dns.fake-ip-range of config.yaml as a network (198.18.0.1/16 is written
+# there as an address inside it), or nothing when fake-ip is not in use.
+fake_ip_net() {
+	local r a p o1 o2 o3 o4
+	[ "$(yaml_in dns enhanced-mode)" = fake-ip ] || return 0
+	r="$(yaml_in dns fake-ip-range)"
+	[ -n "$r" ] || r="198.18.0.1/16"
+	a="${r%/*}"; p="${r#*/}"
+	case "$p" in ''|*[!0-9]*) return 0 ;; esac
+	[ "$p" -le 32 ] || return 0
+	echo "$a" | grep -qE '^([0-9]{1,3}\.){3}[0-9]{1,3}$' || return 0
+	# no leading zeros: the shell would read them as octal
+	a="$(echo "$a" | sed 's/\(^\|\.\)0*\([0-9]\)/\1\2/g')"
+	o1="${a%%.*}"; a="${a#*.}"; o2="${a%%.*}"; a="${a#*.}"; o3="${a%%.*}"; o4="${a#*.}"
+	[ "$o1" -le 255 ] && [ "$o2" -le 255 ] && [ "$o3" -le 255 ] && [ "$o4" -le 255 ] || return 0
+	a=$(( ((o1 << 24) | (o2 << 16) | (o3 << 8) | o4) & ((0xffffffff << (32 - p)) & 0xffffffff) ))
+	[ "$p" -eq 0 ] && a=0
+	echo "$(( (a >> 24) & 255 )).$(( (a >> 16) & 255 )).$(( (a >> 8) & 255 )).$(( a & 255 ))/$p"
+}
+
+# --- the router's own traffic ------------------------------------------------
+#
+# The marking chain hooks prerouting, which the router's own packets never
+# pass: what the router itself opens (its package manager, a Telegram bot, a
+# DDNS client) leaves past mihomo. That is the safe default. With fake-ip DNS
+# it is also a trap when the router resolves through mihomo like the LAN
+# does: its programs are handed addresses that exist only inside mihomo and
+# then cannot reach them. router_proxy '1' sends the router's own TCP and UDP
+# into the tun as well, from the output hook.
+#
+# A "route" chain rather than a "filter" one: changing the mark there makes
+# the kernel look the route up again, which is what moves the packet from
+# the WAN to the tun. So it needs a mode that has a tun.
+#
+# Left alone: mihomo's own sockets (routing-mark), replies, local and
+# bypass_net destinations, and whatever must keep working when the proxy does
+# not -- by the user it runs as (router_bypass_user: dnsmasq, ntp) or by its
+# procd service (router_bypass_cgroup: tailscale, a torrent client). A service
+# that is not running has no cgroup to match and is skipped, so the list can
+# name ones that are only sometimes installed.
+CGROUP_ROOT="${CLASHWRT_CGROUP_ROOT:-/sys/fs/cgroup}"
+SYSMODULE="${CLASHWRT_SYSMODULE:-/sys/module}"
+
+have_nft_socket() {
+	[ -d "$SYSMODULE/nft_socket" ] && return 0
+	modprobe nft_socket 2>/dev/null
+	[ -d "$SYSMODULE/nft_socket" ]
+}
+
+# Which of the bypassed services exist right now, each with the id of its
+# cgroup directory (a restarted service gets a new one).
+router_cgroup_state() {
+	local cg
+	have_nft_socket || return 0
+	for cg in $router_bypass_cgroup mihomo; do
+		cg="${cg#/}"; cg="${cg%/}"
+		case "$cg" in */*) ;; *) cg="services/$cg" ;; esac
+		[ -d "$CGROUP_ROOT/$cg" ] && echo "$cg $(ls -di "$CGROUP_ROOT/$cg" 2>/dev/null | awk '{ print $1 }')"
+	done | sort -u
+}
+
+build_router() {
+	rm -f "$RUNDIR/router-cgroups"
+	[ "$router_proxy" = 1 ] || return 0
+	if ! mode_needs_tun; then
+		log "router_proxy needs a mode with a tun (tun, tproxy_tun, redirect_tun); mode '$mode' has none, the router's own traffic stays direct"
+		return 0
+	fi
+
+	local nets users u uid cg
+	nb add chain $TABLE router "{ type route hook output priority mangle ; }"
+	nb add rule $TABLE router meta mark "$self_mark" return
+	nb add rule $TABLE router meta nfproto != ipv4 return
+	nb add rule $TABLE router meta l4proto != { tcp, udp } return
+	nb add rule $TABLE router fib daddr type { local, broadcast, anycast, multicast } return
+	nb add rule $TABLE router ct direction reply return
+	# a lease renewed with the provider must not depend on the proxy
+	nb add rule $TABLE router udp sport 68 udp dport 67 return
+	build_bypass_marks router
+
+	nets="$(nft_set $bypass_net)"
+	[ -n "$nets" ] && nb add rule $TABLE router ip daddr "{ $nets }" return
+
+	users=""
+	for u in $router_bypass_user; do
+		case "$u" in
+			*[!0-9]*) uid="$(awk -F: -v u="$u" '$1 == u { print $3; exit }' "${CLASHWRT_PASSWD:-/etc/passwd}")" ;;
+			*) uid="$u" ;;
+		esac
+		[ -n "$uid" ] && users="$users $uid"
+	done
+	users="$(nft_set $users)"
+	[ -n "$users" ] && nb add rule $TABLE router meta skuid "{ $users }" return
+
+	# matching a socket's cgroup is a kernel module of its own, and without
+	# it nft refuses the whole ruleset
+	if [ -n "$router_bypass_cgroup" ] && ! have_nft_socket; then
+		log "router_bypass_cgroup needs the kmod-nft-socket package; without it those services are not bypassed"
+		router_bypass_cgroup=""
+	fi
+	# The core marks its own sockets (routing-mark), which the first rule
+	# returns on. Its service cgroup is a second net under that, for the odd
+	# socket opened without the mark; the tun would hand that one back to it.
+	have_nft_socket && router_bypass_cgroup="$router_bypass_cgroup mihomo"
+	for cg in $router_bypass_cgroup; do
+		cg="${cg#/}"; cg="${cg%/}"
+		case "$cg" in */*) ;; *) cg="services/$cg" ;; esac
+		[ -d "$CGROUP_ROOT/$cg" ] || continue
+		nb add rule $TABLE router socket cgroupv2 level "$(echo "$cg" | awk -F/ '{ print NF }')" "\"$cg\"" return
+	done
+	# nft keeps the cgroup it found now, not the name: remembered, so that
+	# do_check can tell when a service has started or been restarted since
+	mkdir -p "$RUNDIR" 2>/dev/null && router_cgroup_state > "$RUNDIR/router-cgroups"
+
+	case "$set_mode" in
+		exclude) nb add rule $TABLE router ip daddr @bypass4 return ;;
+		include) nb add rule $TABLE router ip daddr != @bypass4 ip daddr != @bypass4_dns return ;;
+	esac
+
+	nb add rule $TABLE router meta mark set "$mark_tun"
+}
+
 build_leak6() {
 	[ "$block_ipv6" = 1 ] || return 0
 	nb add chain $TABLE leak6 "{ type filter hook forward priority filter - 5 ; }"
@@ -541,6 +719,7 @@ apply_nft_core() {
 	nb add table $TABLE
 	nb delete table $TABLE
 	nb add table $TABLE
+	[ "$router_proxy" = 1 ] && log "router_proxy does nothing in mode auto_redirect: the core captures by itself there"
 	build_leak6
 	[ "$block_quic" = 1 ] && {
 		nb add chain $TABLE quic "{ type filter hook forward priority filter - 5 ; }"
@@ -596,6 +775,7 @@ apply_nft() {
 	# priority mangle(-150) so we see packets before conntrack/dstnat decide
 	nb add chain $TABLE mangle "{ type filter hook prerouting priority mangle ; }"
 	build_bypass
+	build_router
 
 	case "$mode" in
 	tproxy)
@@ -1526,6 +1706,13 @@ do_check() {
 	resolve_ports
 
 	nft_has_table "$TABLE" || { log "nft table missing, re-applying"; do_apply; exit 0; }
+
+	if [ -e "$RUNDIR/router-cgroups" ] &&
+		[ "$(router_cgroup_state)" != "$(cat "$RUNDIR/router-cgroups")" ]; then
+		log "a service bypassed by router_bypass_cgroup has (re)started, re-applying"
+		do_apply
+		exit 0
+	fi
 
 	if [ "$mode" = auto_redirect ]; then
 		core_running || exit 0
