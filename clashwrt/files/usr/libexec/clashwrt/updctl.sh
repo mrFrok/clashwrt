@@ -1213,7 +1213,7 @@ backup_meow() {
 	local dir="$1" p f rel
 	mkdir -p "$dir/pkg" || return 1
 	cp -a "$MEOW_BIN" "$dir/meow" || return 1
-	for p in meow-tiny meow meow-full; do
+	for p in meow-tiny-upx meow-tiny meow meow-full; do
 		for f in "$PKG_ROOT/usr/lib/opkg/info/$p".* "$PKG_ROOT/lib/apk/packages/$p".list; do
 			[ -f "$f" ] || continue
 			rel="${f#"$PKG_ROOT"}"
@@ -1277,12 +1277,17 @@ follow_core_mode() {
 
 meow_profile() {
 	case "${MEOW_PROFILE:-$(uci -q get clashwrt.config.core_profile)}" in
-		tiny) echo tiny ;; lightweight) echo lightweight ;; *) echo full ;;
+		tiny-upx) echo tiny-upx ;; tiny) echo tiny ;; lightweight) echo lightweight ;; *) echo full ;;
 	esac
 }
 
 meow_pkg() {
-	case "$1" in tiny) echo meow-tiny ;; full) echo meow-full ;; *) echo meow ;; esac
+	case "$1" in
+		tiny-upx) echo meow-tiny-upx ;;
+		tiny) echo meow-tiny ;;
+		full) echo meow-full ;;
+		*) echo meow ;;
+	esac
 }
 
 # /usr/bin/mihomo is the link to meow's binary
@@ -1295,13 +1300,13 @@ meow_pkg_present() {
 
 meow_pkgs_present() {
 	local p
-	for p in meow-tiny meow meow-full; do meow_pkg_present "$p" && return 0; done
+	for p in meow-tiny-upx meow-tiny meow meow-full; do meow_pkg_present "$p" && return 0; done
 	return 1
 }
 
 meow_live_profile() {
 	local p
-	for p in tiny lightweight full; do
+	for p in tiny-upx tiny lightweight full; do
 		meow_pkg_present "$(meow_pkg "$p")" && { echo "$p"; return 0; }
 	done
 	echo unknown
@@ -1325,7 +1330,7 @@ pkg_add() {
 
 meow_remove_pkgs() {
 	local p rc=0
-	for p in meow-tiny meow meow-full; do
+	for p in meow-tiny-upx meow-tiny meow meow-full; do
 		meow_pkg_present "$p" || continue
 		if [ "$(pkg_kind)" = apk ]; then apk del "$p" >/dev/null 2>&1 || rc=1
 		else opkg remove "$p" >/dev/null 2>&1 || rc=1
@@ -1395,7 +1400,7 @@ meow_pkg_tag() {
 meow_installed() {
 	local t p
 	[ -x "$MEOW_BIN" ] || return 1
-	for p in meow-tiny meow meow-full; do
+	for p in meow-tiny-upx meow-tiny meow meow-full; do
 		t="$(meow_pkg_tag "$p")" && { echo "$t"; return 0; }
 	done
 	if [ -f "$MEOW_NOTE" ] && read -r t p < "$MEOW_NOTE" && meow_tag "$t"; then
@@ -1564,7 +1569,7 @@ do_meow_install() {
 	fi
 
 	# the profiles conflict: another one goes first
-	for p in meow-tiny meow meow-full; do
+	for p in meow-tiny-upx meow-tiny meow meow-full; do
 		[ "$p" = "$pkg" ] && continue
 		meow_pkg_present "$p" || continue
 		echo "removing $p"
@@ -1645,7 +1650,7 @@ do_core_use() {
 			CORE_TYPE=mihomo
 			;;
 		meow)
-			case "${2:-}" in ""|tiny|lightweight|full) ;; *) die "a meow-openwrt profile is tiny, lightweight or full" ;; esac
+			case "${2:-}" in ""|tiny-upx|tiny|lightweight|full) ;; *) die "a meow-openwrt profile is tiny-upx, tiny, lightweight or full" ;; esac
 			CORE_TYPE=meow
 			[ -n "${2:-}" ] && MEOW_PROFILE="$2"
 			;;
@@ -1803,7 +1808,7 @@ case "${1:-}" in
 	self-update)  do_self_update ;;
 	log)          do_log ;;
 	*)
-		echo "usage: $0 core-status|core-install [version]|core-use mihomo|meow [profile]|core-store flash|gz|ram|core-where|arch|meow-arch|core-prepare|core-boot|core-env|core-retry|cores|prune-cores|self-status|self-update|log" >&2
+		echo "usage: $0 core-status|core-install [version]|core-use mihomo|meow [tiny-upx|tiny|lightweight|full]|core-store flash|gz|ram|core-where|arch|meow-arch|core-prepare|core-boot|core-env|core-retry|cores|prune-cores|self-status|self-update|log" >&2
 		exit 1
 		;;
 esac

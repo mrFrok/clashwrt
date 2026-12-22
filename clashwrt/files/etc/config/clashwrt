@@ -165,7 +165,7 @@ config clashwrt 'config'
 
 	# Which core ClashWrt installs and uses: meow-openwrt (recommended, and
 	# the default for a new install) or mihomo. core_profile chooses the
-	# meow-openwrt build: full (default), lightweight or tiny. Both are
+	# meow-openwrt build: full (default), lightweight, tiny or tiny-upx. Both are
 	# written when a core is installed; a config upgraded from an older
 	# version without these options keeps using mihomo.
 	option core_type 'meow'

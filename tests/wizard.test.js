@@ -125,6 +125,7 @@ t('a supported fresh install defaults the wizard core to meow full', function ()
 		return e.tagName === 'select' && e.options.some(function (o) { return o.value === 'meow:full'; });
 	})[0];
 	assert.ok(sel, 'core selector offers meow');
+	assert.ok(sel.options.some(function (o) { return o.value === 'meow:tiny-upx'; }), 'and tiny-upx');
 	assert.strictEqual(sel.value, 'meow:full');
 	delete store.config.core_type;
 	delete store.config.core_profile;

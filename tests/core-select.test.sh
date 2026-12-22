@@ -9,7 +9,7 @@ TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 
 sed -n '/^select_core() {/,/^}/p' "$INSTALL" > "$TMP/select_core.sh"
-sed -n -e 's/^\(CORE_MIN_KB\|CORE_EST_KB\|CORE_GZ_KB\|MEOW_[A-Z]*_KB\)=\([0-9][0-9]*\).*/\1=\2/p' \
+sed -n -e 's/^\(CORE_MIN_KB\|CORE_EST_KB\|CORE_GZ_KB\|MEOW_[A-Z_]*_KB\)=\([0-9][0-9]*\).*/\1=\2/p' \
 	"$INSTALL" > "$TMP/constants.sh"
 . "$TMP/constants.sh"
 . "$TMP/select_core.sh"
@@ -56,6 +56,9 @@ eq "and picks the lightweight profile" "lightweight" "$MEOW_PROFILE"
 
 setup; FLASH_KB=$((MEOW_TINY_KB + 100)); RAM_OK=0; select_core
 eq "flash fitting only tiny picks tiny" "tiny" "$MEOW_PROFILE"
+
+setup; FLASH_KB=$((MEOW_TINY_UPX_KB + 100)); RAM_OK=0; select_core
+eq "flash fitting only tiny-upx picks tiny-upx" "tiny-upx" "$MEOW_PROFILE"
 
 setup; WANT_PROFILE=tiny; select_core
 eq "explicit MEOW_PROFILE is kept" "tiny" "$MEOW_PROFILE"

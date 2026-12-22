@@ -214,9 +214,10 @@ function buildStorage() {
 			buttonLabel: _('Install'),
 			opts: [
 				[ 'mihomo', _('mihomo') ],
-				[ 'meow:tiny', _('meow-openwrt tiny: Trojan, VLESS, Hysteria2') ],
+				[ 'meow:full', _('meow-openwrt full: every protocol') ],
 				[ 'meow:lightweight', _('meow-openwrt: tiny plus Shadowsocks, VMess, AnyTLS') ],
-				[ 'meow:full', _('meow-openwrt full: every protocol') ]
+				[ 'meow:tiny', _('meow-openwrt tiny: Trojan, VLESS, Hysteria2') ],
+				[ 'meow:tiny-upx', _('meow-openwrt tiny UPX: same as tiny, smallest') ]
 			],
 			cmd: shared.UPDCTL,
 			applyArgs: function (v) { return [ 'core-use' ].concat(v.split(':')); },

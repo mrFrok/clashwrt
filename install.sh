@@ -33,12 +33,13 @@ SKIP_CORE="${SKIP_CORE:-0}"
 WANT_STORE="${CORE_STORE:-}"
 case "$WANT_STORE" in ''|flash|gz|ram) ;; *) echo "[x] CORE_STORE must be flash, gz or ram, not '$WANT_STORE'" >&2; exit 1 ;; esac
 # Which core, likewise: mihomo, or meow-openwrt (a mihomo-compatible core in
-# Rust, 9-14 MB, as an OpenWrt package) in one of its profiles:
+# Rust, 4-20 MB, as an OpenWrt package) in one of its profiles (tiny-upx,
+# tiny, lightweight or full):
 #   wget -qO- .../install.sh | CORE_TYPE=meow MEOW_PROFILE=tiny sh
 WANT_TYPE="${CORE_TYPE:-}"
 case "$WANT_TYPE" in ''|mihomo|meow) ;; *) echo "[x] CORE_TYPE must be mihomo or meow, not '$WANT_TYPE'" >&2; exit 1 ;; esac
 WANT_PROFILE="${MEOW_PROFILE:-}"
-case "$WANT_PROFILE" in ''|tiny|lightweight|full) ;; *) echo "[x] MEOW_PROFILE must be tiny, lightweight or full, not '$WANT_PROFILE'" >&2; exit 1 ;; esac
+case "$WANT_PROFILE" in ''|tiny-upx|tiny|lightweight|full) ;; *) echo "[x] MEOW_PROFILE must be tiny-upx, tiny, lightweight or full, not '$WANT_PROFILE'" >&2; exit 1 ;; esac
 SRC_TAG=""
 
 # An upgrade (or the Update button, which runs this) already has a mihomo to
@@ -234,12 +235,13 @@ case "$_fs" in overlay\ *)
 	;;
 esac
 # meow-openwrt's profiles unpacked. Current releases (v0.32): tiny up to
-# ~11 MB, lightweight ~12 MB, full ~16.5 MB on the biggest arch, plus about
-# 1 MB margin. A Rust binary packs worse than Go's, so three quarters on a
-# compressing flash.
+# ~11.1 MB, tiny-upx ~3.9 MB (UPX-packed), lightweight ~11.9 MB, full
+# ~18.4 MB on the biggest arch (mipsel), plus about 1 MB margin. A Rust
+# binary packs worse than Go's, so three quarters on a compressing flash.
+MEOW_TINY_UPX_KB=5120
 MEOW_TINY_KB=12288
 MEOW_LIGHT_KB=13312
-MEOW_FULL_KB=17408
+MEOW_FULL_KB=20480
 case "$_fs" in *compr=none*) ;; ubifs\ *|jffs2\ *)
 	CORE_MIN_KB=$((CORE_MIN_KB * 3 / 5)); CORE_EST_KB=$((CORE_EST_KB * 3 / 5))
 	MEOW_TINY_KB=$((MEOW_TINY_KB * 3 / 4)); MEOW_LIGHT_KB=$((MEOW_LIGHT_KB * 3 / 4)); MEOW_FULL_KB=$((MEOW_FULL_KB * 3 / 4)) ;;
@@ -252,7 +254,7 @@ case "$(sed -n "s/^DISTRIB_ARCH='\\(.*\\)'\$/\\1/p" /etc/openwrt_release 2>/dev/
 	arm_cortex-a9|arm_cortex-a9_neon|arm_cortex-a9_vfpv3-d16|\
 	mipsel_24kc|mips_24kc) MEOW_OK=1 ;;
 esac
-[ "$FLASH_KB" -ge "$MEOW_TINY_KB" ] || MEOW_OK=0
+[ "$FLASH_KB" -ge "$MEOW_TINY_UPX_KB" ] || MEOW_OK=0
 # A "256 MB" router shows less in MemTotal (an AX3000T about 230 MB), so the
 # line is 192 MB, as in updctl.sh.
 RAM_OK=0; [ "$MEM_KB" -ge 196608 ] && RAM_OK=1
@@ -303,7 +305,7 @@ select_core() {
 	[ "$_rec" = meow ] && [ "$MEOW_OK" != 1 ] && _rec=mihomo
 	if [ -n "$WANT_TYPE" ]; then
 		[ "$WANT_TYPE" = meow ] && [ "$MEOW_OK" != 1 ] &&
-			die "CORE_TYPE=meow is not possible here: meow-openwrt is built for aarch64, ARMv7 (Cortex-A7, A9, A15), mipsel_24kc and mips_24kc, and needs about $(mb "$MEOW_TINY_KB") of flash"
+			die "CORE_TYPE=meow is not possible here: meow-openwrt is built for aarch64, ARMv7 (Cortex-A7, A9, A15), mipsel_24kc and mips_24kc, and needs about $(mb "$MEOW_TINY_UPX_KB") of flash"
 		CORE_TYPE="$WANT_TYPE"
 	elif [ "$MEOW_OK" = 1 ] && [ "$_mihomo_ok" = 1 ]; then
 		CORE_TYPE="$(QUICK=0 ask "$(t 'Which proxy core?' 'Какое ядро прокси?')" "$_rec" \
@@ -318,6 +320,7 @@ select_core() {
 	fi
 	if [ "$CORE_TYPE" = meow ]; then
 		_opts=""; _rec=""
+		[ "$FLASH_KB" -ge "$MEOW_TINY_UPX_KB" ] && { _opts="$_opts tiny-upx"; _rec=tiny-upx; }
 		[ "$FLASH_KB" -ge "$MEOW_TINY_KB" ] && { _opts="$_opts tiny"; _rec=tiny; }
 		[ "$FLASH_KB" -ge "$MEOW_LIGHT_KB" ] && { _opts="$_opts lightweight"; _rec=lightweight; }
 		[ "$FLASH_KB" -ge "$MEOW_FULL_KB" ] && { _opts="$_opts full"; _rec=full; }
@@ -329,6 +332,7 @@ select_core() {
 			set --
 			for _o in $_opts; do
 				case "$_o" in
+					tiny-upx)    set -- "$@" "tiny-upx|$(t "tiny-upx: same as tiny, UPX-packed, about $(mb "$MEOW_TINY_UPX_KB")" "tiny-upx: как tiny, сжат UPX, около $(mb "$MEOW_TINY_UPX_KB" | sed 's/MB/МБ/')")" ;;
 					tiny)        set -- "$@" "tiny|$(t "tiny: Trojan, VLESS (Vision, Reality), Hysteria2, about $(mb "$MEOW_TINY_KB")" "tiny: Trojan, VLESS (Vision, Reality), Hysteria2, около $(mb "$MEOW_TINY_KB" | sed 's/MB/МБ/')")" ;;
 					lightweight) set -- "$@" "lightweight|$(t "lightweight: tiny plus Shadowsocks, VMess, AnyTLS, ShadowTLS, about $(mb "$MEOW_LIGHT_KB")" "lightweight: tiny и ещё Shadowsocks, VMess, AnyTLS, ShadowTLS, около $(mb "$MEOW_LIGHT_KB" | sed 's/MB/МБ/')")" ;;
 					full)        set -- "$@" "full|$(t "full: every protocol meow has, about $(mb "$MEOW_FULL_KB")" "full: все протоколы meow, около $(mb "$MEOW_FULL_KB" | sed 's/MB/МБ/')")" ;;
@@ -396,7 +400,7 @@ fi
 
 # what is left for the rest
 case "$CORE_TYPE:$CORE_STORE" in
-	meow:*) case "$MEOW_PROFILE" in tiny) LEFT_KB=$((FLASH_KB - MEOW_TINY_KB)) ;; full) LEFT_KB=$((FLASH_KB - MEOW_FULL_KB)) ;; *) LEFT_KB=$((FLASH_KB - MEOW_LIGHT_KB)) ;; esac ;;
+	meow:*) case "$MEOW_PROFILE" in tiny-upx) LEFT_KB=$((FLASH_KB - MEOW_TINY_UPX_KB)) ;; tiny) LEFT_KB=$((FLASH_KB - MEOW_TINY_KB)) ;; full) LEFT_KB=$((FLASH_KB - MEOW_FULL_KB)) ;; *) LEFT_KB=$((FLASH_KB - MEOW_LIGHT_KB)) ;; esac ;;
 	*:flash) LEFT_KB=$((FLASH_KB - CORE_EST_KB)) ;;
 	*:gz)  LEFT_KB=$((FLASH_KB - CORE_GZ_KB)) ;;
 	*)     LEFT_KB="$FLASH_KB" ;;

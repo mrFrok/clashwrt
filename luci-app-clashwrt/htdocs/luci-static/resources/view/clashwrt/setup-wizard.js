@@ -282,13 +282,14 @@ return view.extend({
 		var meowSupported = !!(data && data[2] && data[2].code === 0);
 		var curCoreType = uci.get('clashwrt', 'config', 'core_type') || 'mihomo';
 		var curCoreProfile = uci.get('clashwrt', 'config', 'core_profile') || 'full';
-		if (['tiny', 'lightweight', 'full'].indexOf(curCoreProfile) < 0) curCoreProfile = 'full';
+		if (['tiny-upx', 'tiny', 'lightweight', 'full'].indexOf(curCoreProfile) < 0) curCoreProfile = 'full';
 		var showMeow = meowSupported || curCoreType === 'meow';
 		var coreSel = E('select', { 'class': 'cbi-input-select' }, [
 			E('option', { 'value': 'mihomo' }, [ _('mihomo') ]),
 			showMeow ? E('option', { 'value': 'meow:full' }, [ _('meow-openwrt full: every protocol') ]) : '',
 			showMeow ? E('option', { 'value': 'meow:lightweight' }, [ _('meow-openwrt: tiny plus Shadowsocks, VMess, AnyTLS') ]) : '',
-			showMeow ? E('option', { 'value': 'meow:tiny' }, [ _('meow-openwrt tiny: Trojan, VLESS, Hysteria2') ]) : ''
+			showMeow ? E('option', { 'value': 'meow:tiny' }, [ _('meow-openwrt tiny: Trojan, VLESS, Hysteria2') ]) : '',
+			showMeow ? E('option', { 'value': 'meow:tiny-upx' }, [ _('meow-openwrt tiny UPX: same as tiny, smallest') ]) : ''
 		]);
 		coreSel.value = curCoreType === 'meow' ? 'meow:' + curCoreProfile : 'mihomo';
 		var modeSel = E('select', { 'class': 'cbi-input-select' }, Object.keys(MODES).map(function (k) {

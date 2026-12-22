@@ -28,6 +28,7 @@ mkpkg() {
 	sha256sum "$TMP/srv/${1}_0.29.0-1_aarch64_cortex-a53.ipk" | awk '{ print $1 }'
 }
 TSHA="$(mkpkg meow-tiny)"
+USHA="$(mkpkg meow-tiny-upx)"
 FSHA="$(mkpkg meow-full)"
 
 cat > "$TMP/bin/curl" <<'X'
@@ -40,7 +41,7 @@ out() { if [ -n "$o" ]; then cat "$1" > "$o"; else cat "$1"; fi; }
 case "$u" in
 */mrFrok/meow-openwrt/releases/latest) printf '{\n  "tag_name": "owrt-v0.29.0-1"\n}\n' ;;
 */repos/mrFrok/meow-openwrt/releases/tags/*)
-	printf '{\n  "assets": [\n    {\n      "name": "meow-tiny_0.29.0-1_aarch64_cortex-a53.ipk",\n      "digest": "sha256:%s"\n    },\n    {\n      "name": "meow-full_0.29.0-1_aarch64_cortex-a53.ipk",\n      "digest": "sha256:%s"\n    }\n  ]\n}\n' "${TDIG:-$TSHA}" "$FSHA" ;;
+	printf '{\n  "assets": [\n    {\n      "name": "meow-tiny_0.29.0-1_aarch64_cortex-a53.ipk",\n      "digest": "sha256:%s"\n    },\n    {\n      "name": "meow-tiny-upx_0.29.0-1_aarch64_cortex-a53.ipk",\n      "digest": "sha256:%s"\n    },\n    {\n      "name": "meow-full_0.29.0-1_aarch64_cortex-a53.ipk",\n      "digest": "sha256:%s"\n    }\n  ]\n}\n' "${TDIG:-$TSHA}" "$USHA" "$FSHA" ;;
 */repos/MetaCubeX/mihomo/releases/*)
 	printf '{\n  "tag_name": "v1.19.99",\n  "assets": [\n    {\n      "name": "mihomo-linux-arm64-v1.19.99.gz",\n      "digest": "sha256:%s"\n    }\n  ]\n}\n' "$MSHA" ;;
 */releases/download/*/*.ipk)
@@ -80,7 +81,7 @@ echo "Filesystem 1K-blocks Used Available Use% Mounted on"
 echo "tmpfs 2097152 $((2097152 - free)) $free 1% $mp"
 X
 chmod +x "$TMP/bin/"*
-export PATH="$TMP/bin:$PATH" UCI_DB="$TMP/db" SRV="$TMP/srv" TSHA FSHA MSHA \
+export PATH="$TMP/bin:$PATH" UCI_DB="$TMP/db" SRV="$TMP/srv" TSHA USHA FSHA MSHA \
 	CLASHWRT_BIN_DIR="$TMP/core" CLASHWRT_CORE_INIT="$TMP/no-init" CLASHWRT_STORE_DIR="$TMP/store" \
 	CLASHWRT_TMPDIR="$TMP/work" CLASHWRT_PKG_ROOT="$TMP/pkg" CLASHWRT_PKG=ipk \
 	MIHOMO_ARCH=arm64 MEOW_ARCH=aarch64_cortex-a53 DF_FREE=1048576
@@ -161,6 +162,16 @@ eq "the old binary is back" "$old_hash" "$(sha256sum "$TMP/core/meow" 2>/dev/nul
 eq "and the core still reports its profile" full "$(st profile)"
 eq "and the note is unchanged" "owrt-v0.29.0-1 meow-full" "$(cat "$TMP/store/meow.note")"
 mv "$TMP/bin/opkg.real" "$TMP/bin/opkg"
+
+# the UPX build of tiny has its own package name and assets
+: > "$TMP/srv/urls"
+out="$(upd core-use meow tiny-upx)"
+grep -q '/owrt-v0.29.0-1/meow-tiny-upx_0.29.0-1_aarch64_cortex-a53.ipk$' "$TMP/srv/urls" &&
+	pass "the tiny-upx ipk is fetched" || fail "the tiny-upx ipk is fetched ($(cat "$TMP/srv/urls"))"
+[ -f "$TMP/pkg/usr/lib/opkg/info/meow-tiny-upx.control" ] && pass "tiny-upx installs as its package" || fail "tiny-upx installs as its package"
+eq "tiny-upx is recorded" tiny-upx "$(uci get clashwrt.config.core_profile)"
+eq "status: tiny-upx profile" tiny-upx "$(st profile)"
+out="$(upd core-use meow full)" >/dev/null 2>&1
 
 # an .apk is named the apk way (this release lists none, so it stops there)
 out="$(CLASHWRT_PKG=apk upd core-use meow tiny)"

@@ -1761,3 +1761,6 @@ msgstr ""
 
 msgid "meow-openwrt is recommended for new installs: it uses less flash and RAM than mihomo, with the same config.yaml and API. Existing installs keep their core unless you change it here."
 msgstr ""
+
+msgid "meow-openwrt tiny UPX: same as tiny, smallest"
+msgstr ""
