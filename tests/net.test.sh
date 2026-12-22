@@ -98,4 +98,17 @@ printf 'abc' > "$TMP/f"
 eq "sha256_of a file" "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad" "$(sha256_of "$TMP/f")"
 eq "sha256_of stdin" "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad" "$(printf abc | sha256_of)"
 
+# tar_safe: relative entries are fine, absolute or '..' entries are refused
+mkdir -p "$TMP/tar/safe/a" "$TMP/tar/bad/sub"
+echo x > "$TMP/tar/safe/a/x"
+echo escape > "$TMP/tar/escape"
+tar czf "$TMP/good.tar.gz" -C "$TMP/tar/safe" .
+tar_safe "$TMP/good.tar.gz" && pass "tar_safe accepts a normal archive" || fail "tar_safe accepts a normal archive"
+(cd "$TMP/tar/bad/sub" && tar czPf "$TMP/bad.tar.gz" ../../escape)
+tar_safe "$TMP/bad.tar.gz" && fail "tar_safe refuses a .. entry" || pass "tar_safe refuses a .. entry"
+tar czPf "$TMP/abs.tar.gz" "$TMP/tar/escape"
+tar_safe "$TMP/abs.tar.gz" && fail "tar_safe refuses an absolute entry" || pass "tar_safe refuses an absolute entry"
+echo garbage > "$TMP/garbage.tar.gz"
+tar_safe "$TMP/garbage.tar.gz" && fail "tar_safe refuses garbage" || pass "tar_safe refuses garbage"
+
 finish

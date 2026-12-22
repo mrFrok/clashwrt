@@ -46,6 +46,15 @@ out="$(U install yacd)"
 grep -q unregister "$UI/sw.js" && pass "the service worker is replaced" || fail "the service worker is replaced"
 eq "and labelled" "yacd" "$(U current)"
 
+cp "$TMP/srv/ui.tar.gz" "$TMP/ui.good"
+mkdir -p "$TMP/evil"
+echo pwn > "$TMP/evil/pwn"
+(cd "$TMP/evil" && tar czPf "$TMP/srv/ui.tar.gz" ../evil/pwn)
+out="$(U install-url https://example/evil.tar.gz)"
+case "$out" in *"could not be extracted"*) pass "a path-traversing dashboard archive is refused" ;; *) fail "a path-traversing dashboard archive is refused ($out)" ;; esac
+served && pass "the previous dashboard is untouched" || fail "the previous dashboard is untouched"
+cp "$TMP/ui.good" "$TMP/srv/ui.tar.gz"
+
 out="$(U store gz)"
 linked && [ -s "$TMP/store/ui.tar.gz" ] && pass "gz: packed on flash, served from RAM" || fail "gz: packed on flash, served from RAM ($out)"
 out="$(U store gz)"

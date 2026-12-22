@@ -670,7 +670,8 @@ do_doh_update() {
 	tmp="$(mktemp /tmp/clashwrt-doh.XXXXXX)" || return 1
 	if cw_curl -sSL --fail --proto '=https' -m 120 --max-filesize 4194304 -o "$tmp" "$DOH_URL"; then
 		parse_list < "$tmp" > "$tmp.parsed"
-		n="$(grep -c . "$tmp.parsed" 2>/dev/null || echo 0)"
+		n="$(grep -c . "$tmp.parsed" 2>/dev/null)" || true
+		[ -n "$n" ] || n=0
 		if [ "$n" -ge 10 ]; then
 			mv "$tmp.parsed" "$DOH_LIST"
 			date +%s > "$DOH_STAMP"
@@ -773,7 +774,8 @@ do_update() {
 	rm -f "$tmp"
 
 	local n
-	n="$(grep -c . "$tmp.parsed" 2>/dev/null || echo 0)"
+	n="$(grep -c . "$tmp.parsed" 2>/dev/null)" || true
+	[ -n "$n" ] || n=0
 	if [ "$n" -gt "$MAX_LIST_ENTRIES" ]; then
 		rm -f "$tmp.parsed"
 		update_failed "more than $MAX_LIST_ENTRIES networks in the list"

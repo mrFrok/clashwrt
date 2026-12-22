@@ -122,6 +122,7 @@ do_current() {
 unpack_ui() {
 	local tgz="$1" dest="$2" root only
 	mkdir -p "$dest"
+	tar_safe "$tgz" || return 1
 	tar xzf "$tgz" -C "$dest" 2>/dev/null || return 1
 	root="$dest"
 	if [ ! -f "$root/index.html" ]; then

@@ -83,3 +83,13 @@ asset_digest() {
 sha256_of() {
 	sha256sum ${1:+"$1"} 2>/dev/null | awk '{ print $1; exit }'
 }
+
+# Whether every entry of tarball $1 is a relative path without '..' parts.
+# Checked before extracting archives that came from elsewhere (dashboard
+# archives, settings backups).
+tar_safe() {
+	local list
+	list="$(tar -tzf "$1" 2>/dev/null)" || return 1
+	[ -n "$list" ] || return 1
+	! printf '%s\n' "$list" | grep -Eq '(^/|(^|/)\.\.(/|$))'
+}

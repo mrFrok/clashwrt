@@ -31,6 +31,9 @@ out="$(F save rules.txt)" || fail "save: $out"
 eq "saved file content" "one
 two" "$(cat "$TMP/mihomo/lst/rules.txt")"
 eq "list shows name, bytes and lines" "rules.txt	8	2" "$(F list)"
+: > "$TMP/mihomo/lst/empty.txt"
+eq "an empty file lists as zero lines" "empty.txt	0	0" "$(F list | grep '^empty.txt')"
+rm -f "$TMP/mihomo/lst/empty.txt"
 eq "read returns the content" "one
 two" "$(F read rules.txt)"
 

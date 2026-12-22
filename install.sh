@@ -775,6 +775,7 @@ dns:
 rules:
   - MATCH,DIRECT
 EOF
+	chmod 0600 "$MIHOMO_DIR/config.yaml"
 fi
 
 # The init script is ClashWrt's own and is rewritten on every upgrade, as long

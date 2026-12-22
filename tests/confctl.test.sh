@@ -43,6 +43,7 @@ for i in 1 2 3 4 5 6 7 8 9 10 11 12; do
 	out="$(apply "mode: rule # v$i")" || fail "apply $i: $out"
 done
 eq "the latest config is installed" "mode: rule # v12" "$(cat "$CONF")"
+eq "the installed config is private" "600" "$(stat -c %a "$CONF")"
 eq "rotation keeps ten automatic backups" "10" "$(auto_count)"
 eq "the manifest has those ten" "10" "$(manifest_count)"
 eq "oldest automatic backups are gone" "0" "$(ls "$DIR" | grep -c '^config-auto-00000000[12]\.yaml$')"

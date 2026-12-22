@@ -49,12 +49,15 @@ do_dir() { echo "$BASE"; }
 do_list() {
 	[ -d "$BASE" ] || return 0
 	# name<TAB>bytes<TAB>lines -- enough for the page to render a table
+	local f lines
 	for f in "$BASE"/*; do
 		[ -f "$f" ] || continue
+		lines="$(grep -c '' "$f" 2>/dev/null)" || true
+		[ -n "$lines" ] || lines=0
 		printf '%s\t%s\t%s\n' \
 			"$(basename "$f")" \
 			"$(wc -c < "$f" | tr -d ' ')" \
-			"$(grep -c '' "$f" 2>/dev/null || echo 0)"
+			"$lines"
 	done
 }
 

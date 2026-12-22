@@ -242,7 +242,13 @@ do_apply() {
 		make_auto_backup || die "could not back up $CONF; refusing to replace it"
 	fi
 
-	cat "$STAGED" > "$CONF"
+	# Written beside config.yaml and renamed: an interrupted write leaves the
+	# previous config intact instead of a truncated file the core cannot load.
+	local tmp="$MIHOMO_DIR/.config.yaml.$$" rc=0
+	cp "$STAGED" "$tmp" && chmod 600 "$tmp" && mv -f "$tmp" "$CONF" || {
+		rm -f "$tmp"
+		die "could not install $CONF; the previous one is unchanged"
+	}
 	echo "installed $CONF"
 	# with the core capturing by itself (auto_redirect), the new file gets
 	# its tun keys before the core reads it
@@ -258,9 +264,11 @@ do_apply() {
 		# restart is the fallback, for a config whose API moved or vanished.
 		if api_reload; then
 			echo "mihomo reloaded the configuration"
-		else
-			/etc/init.d/mihomo restart >/dev/null 2>&1
+		elif /etc/init.d/mihomo restart >/dev/null 2>&1; then
 			echo "mihomo restarted"
+		else
+			echo "config.yaml is installed, but mihomo did not restart; check its log and restart it" >&2
+			rc=1
 		fi
 		# the tun device is recreated by that restart, taking its policy
 		# route with it; hotplug normally repairs this, but ask explicitly
@@ -279,7 +287,7 @@ do_apply() {
 	else
 		( sleep 30; /usr/libexec/clashwrt/setctl.sh load ) >/dev/null 2>&1 </dev/null &
 	fi
-	return 0
+	return "$rc"
 }
 
 do_backups() {
@@ -373,6 +381,7 @@ do_import() {
 	[ -f "$IMPORT_FILE" ] && [ ! -L "$IMPORT_FILE" ] || die "nothing uploaded at $IMPORT_FILE"
 	dir="$(mktemp -d /tmp/clashwrt-import.XXXXXX)" || die "cannot create a temporary directory"
 	trap 'rm -rf "$dir" "$IMPORT_FILE"' EXIT
+	tar_safe "$IMPORT_FILE" || die "not a safe ClashWrt settings archive"
 	tar -xzf "$IMPORT_FILE" -C "$dir" 2>/dev/null || die "not a ClashWrt settings archive"
 	s="$dir/settings"
 	[ -f "$s/clashwrt.uci" ] && [ ! -L "$s/clashwrt.uci" ] || die "the archive has no ClashWrt settings"
@@ -389,7 +398,10 @@ do_import() {
 	local old_core old_ui new_core new_ui
 	old_core="$(uci -q get clashwrt.config.core_store)"
 	old_ui="$(uci -q get clashwrt.config.ui_store)"
-	cp "$s/clashwrt.uci" /etc/config/clashwrt || die "could not write /etc/config/clashwrt"
+	cp "$s/clashwrt.uci" /etc/config/clashwrt.new.$$ &&
+		chmod 600 /etc/config/clashwrt.new.$$ &&
+		mv -f /etc/config/clashwrt.new.$$ /etc/config/clashwrt ||
+		{ rm -f /etc/config/clashwrt.new.$$; die "could not write /etc/config/clashwrt"; }
 	echo "settings restored"
 	new_core="$(uci -q get clashwrt.config.core_store)"
 	new_ui="$(uci -q get clashwrt.config.ui_store)"
