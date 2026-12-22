@@ -15,19 +15,19 @@ define Package/clashwrt
   SECTION:=net
   CATEGORY:=Network
   SUBMENU:=Web Servers/Proxies
-  TITLE:=ClashWrt - transparent proxy firewall for mihomo
+  TITLE:=ClashWrt - transparent proxy firewall for mihomo and meow-openwrt
   URL:=https://github.com/mrFrok/clashwrt
   DEPENDS:=+nftables +ip-full +kmod-nft-nat +kmod-nft-tproxy +kmod-tun
   PKGARCH:=all
 endef
 
 define Package/clashwrt/description
-  Drives mihomo (Clash Meta) as a transparent proxy on OpenWrt, with four
-  selectable interception modes -- full TPROXY, TPROXY for TCP plus a tun
-  device for UDP, full tun, or a NAT redirect for TCP plus a tun device for
-  UDP -- so a working combination exists even on kernels where TPROXY is
-  broken. Configuration lives in UCI; the nftables ruleset and policy routing
-  are generated from it.
+  Drives mihomo (Clash Meta) or meow-openwrt as a transparent proxy on
+  OpenWrt, with four selectable interception modes -- full TPROXY, TPROXY for
+  TCP plus a tun device for UDP, full tun, or a NAT redirect for TCP plus a
+  tun device for UDP -- so a working combination exists even on kernels where
+  TPROXY is broken. Configuration lives in UCI; the nftables ruleset and
+  policy routing are generated from it.
 endef
 
 define Package/clashwrt/conffiles

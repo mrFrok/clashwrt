@@ -56,8 +56,8 @@ ClashWrt owns the firewall and routing layer only. Your `config.yaml`, your prox
 ## Requirements
 
 - **OpenWrt 22.03 or newer** with the **fw4/nftables** firewall; `apk` (25.12+) and `opkg` (23.05/24.10) both work. On 21.02 and older (fw3/iptables) the installer refuses rather than installing rules the firewall would silently ignore.
-- `nftables`, `ip-full`, `kmod-nft-nat`, `kmod-tun`, `curl` — added by the installer if missing. `kmod-nft-tproxy` only for the TPROXY modes; `socat` only for the TPROXY self-test.
-- The mihomo core, downloaded for your CPU: arm64, armv5/6/7, x86_64, i386, mips/mipsel, mips64/mips64el, riscv64.
+- `nftables`, `ip-full`, `kmod-nft-nat`, `kmod-tun`, `curl` — added by the installer if missing. `kmod-nft-tproxy` only for the TPROXY modes; `socat` only for the TPROXY self-test; `kmod-nft-socket` only for `router_bypass_cgroup`.
+- A proxy core, downloaded for your CPU. New installs get **meow-openwrt** where it has a build; **mihomo** remains a supported alternative and is used on platforms meow does not build. mihomo builds cover arm64, armv5/6/7, x86_64, i386, mips/mipsel, mips64/mips64el and riscv64.
 
 **Room.** mihomo itself uses 60–90 MB of RAM while running. Where its 55 MB binary lives is up to you:
 
@@ -71,19 +71,21 @@ The installer reads the core's exact unpacked size off the release before downlo
 
 A router with 128 MB of RAM *and* little flash cannot run mihomo at all — give it the flash with [extroot](https://openwrt.org/docs/guide-user/additional-software/extroot_configuration) on a USB stick, or use meow-openwrt.
 
-**meow-openwrt instead of mihomo.** [meow-openwrt](https://github.com/mrFrok/meow-openwrt) is a mihomo-compatible core in Rust: the same `config.yaml` and REST API in 9–14 MB of flash and a few MB of RAM. It has builds for `aarch64_*` (Filogic, Rockchip), ARMv7 — `arm_cortex-a7_neon-vfpv4` (IPQ40xx), `arm_cortex-a15_neon-vfpv4` (IPQ806x), `arm_cortex-a9_vfpv3-d16` (mvebu), `arm_cortex-a9_neon` and `arm_cortex-a9` (BCM53xx, no FPU) — `mipsel_24kc` (MT7621) and `mips_24kc` (ath79). It is new; mihomo stays the default wherever it fits on flash.
+**meow-openwrt is the default for new installs.** [meow-openwrt](https://github.com/mrFrok/meow-openwrt) is a mihomo-compatible core in Rust: the same `config.yaml` and REST API, in a package of about 4–8 MB and a few MB of RAM. It has builds for `aarch64_*` (Filogic, Rockchip), ARMv7 — `arm_cortex-a7_neon-vfpv4` (IPQ40xx), `arm_cortex-a15_neon-vfpv4` (IPQ806x), `arm_cortex-a9_vfpv3-d16` (mvebu), `arm_cortex-a9_neon` and `arm_cortex-a9` (BCM53xx, no FPU) — `mipsel_24kc` (MT7621) and `mips_24kc` (ath79). New installs choose `full` there; platforms meow does not build use mihomo, and existing installs keep whichever core they already have unless you choose another.
 
-| Build | Protocols | Flash |
+| Build | Protocols | Flash (unpacked) |
 |---|---|---|
-| `tiny` | Trojan, VLESS (Vision, Reality), Hysteria2 | ~9 MB |
-| `lightweight` | tiny plus Shadowsocks, VMess, AnyTLS, ShadowTLS | ~9.5 MB |
-| `full` | every protocol meow has | ~14 MB |
+| `tiny-upx` | same protocols as `tiny`, UPX-packed (smallest; no symbols for `perf`/gdb, some scanners flag it) | ~4 MB |
+| `tiny` | Trojan, VLESS (Vision, Reality), Hysteria2 | ~11 MB |
+| `lightweight` | tiny plus Shadowsocks, VMess, AnyTLS, ShadowTLS | ~12 MB |
+| `full` | every protocol meow has | ~18.5 MB |
 
-Nodes of a protocol the chosen build lacks load as unavailable; the rest work. ClashWrt installs meow as the release's OpenWrt package (`.apk` on 25.x, `.ipk` before), checked against GitHub's SHA-256, and links `/usr/bin/mihomo` to `/usr/bin/meow`, so the rest of ClashWrt runs it as it runs mihomo. It always stays on flash, and the Go memory ceiling does not apply to it. Switch either way in **Settings → Storage and memory → Proxy core**, or:
+Nodes of a protocol the chosen build lacks load as unavailable; the rest work. ClashWrt installs meow as the release's OpenWrt package (`.apk` on 25.x, `.ipk` before), checked against GitHub's SHA-256, and links `/usr/bin/mihomo` to `/usr/bin/meow`, so the rest of ClashWrt runs it as it runs mihomo. It always stays on flash, and the Go memory ceiling does not apply to it. Switch either way in **Settings → Storage and memory → Proxy core**, in the setup wizard, or:
 
 ```sh
-/usr/libexec/clashwrt/updctl.sh core-use meow lightweight   # or tiny, full
-/usr/libexec/clashwrt/updctl.sh core-use mihomo             # back; the meow package is removed
+/usr/libexec/clashwrt/updctl.sh core-use meow            # full by default
+/usr/libexec/clashwrt/updctl.sh core-use meow tiny-upx   # or tiny, lightweight
+/usr/libexec/clashwrt/updctl.sh core-use mihomo          # back; the meow package is removed
 ```
 
 Developed and tested on OpenWrt 25.12 on a BananaPi BPI-R4 (`mediatek/filogic`). The 23.05 and 24.10 feeds and LuCI APIs were checked for compatibility; if something breaks there, please open an issue.
@@ -100,23 +102,23 @@ wget -qO- https://raw.githubusercontent.com/mrFrok/clashwrt/main/install.sh | sh
 The installer shows the router's RAM and free flash, then asks how to install: **quickly**, taking every recommended answer, or choosing each of these (Enter takes the recommendation, worked out from those numbers). It speaks Russian when LuCI is set to Russian.
 
 1. **Version** — the latest release (checked against its SHA-256) or the development branch.
-2. **Which core** — mihomo or meow-openwrt, and which meow build. Asked in the quick mode too, when both are possible; where mihomo does not fit, meow is installed. On the command line: `... | CORE_TYPE=meow MEOW_PROFILE=tiny sh`.
+2. **Which core** — meow-openwrt (full by default) or mihomo, and which meow build. Asked in the quick mode too, when both are possible; existing installs keep their current core unless you pick another, and platforms without a meow build get mihomo. On the command line: `... | CORE_TYPE=meow MEOW_PROFILE=tiny sh` (or `tiny-upx`, `lightweight`, `full`; `CORE_TYPE=mihomo` forces mihomo).
 3. **Where to keep the core** — on flash, packed on flash, or only in RAM. Asked in the quick mode too; only what fits is offered, and what is left out says why. To choose it on the command line instead: `wget -qO- https://raw.githubusercontent.com/mrFrok/clashwrt/main/install.sh | CORE_STORE=ram sh` (`flash`, `gz` or `ram`). Not asked for meow, which stays on flash.
 4. **Dashboard** — metacubexd, zashboard, Yacd-meta or none, and where to keep it.
 5. **dnsmasq-full** — lets the bypass set take your config's domains (mihomo only: meow-openwrt fills the set itself, so it is not asked).
 
 It sums up and asks before changing anything. Then it installs, and stops: **nothing is intercepted until you enable it**, so a bad install cannot take the network down. Re-running upgrades in place and keeps your configuration.
 
-Then open **Services → ClashWrt → Setup wizard** (the Overview leads there too until it has been run). Three steps — your VPN, what goes through it, check and switch on — with DNS, the fastest-node group and the protocol split folded under *More settings*. On the first run it tests whether this router's kernel honours TPROXY and uses it if so.
+Then open **Services → ClashWrt → Setup wizard** (the Overview leads there too until it has been run). Three steps — your VPN, what goes through it, check and switch on — with the proxy core, DNS, the fastest-node group and the protocol split selected there. On the first run it tests whether this router's kernel honours TPROXY and uses it if so; changing the core in the wizard installs it before the configuration is applied and reports a failed install instead of switching silently.
 
 > [!NOTE]
 > The questions are read from the terminal even when the script comes through a pipe. Without a terminal — the **Update** button in LuCI — nothing is asked and the earlier answers are kept. If the CPU cannot be recognised, the installer asks for the mihomo build by name (`uname -m` says `mips` on both endiannesses, so OpenWrt's own `DISTRIB_ARCH` is read first).
 
 ### Updating
 
-Overview → Maintenance has a button for each of the two things that update on their own: it shows the installed mihomo version against the latest release, and ClashWrt's version against the latest one.
+Overview → Maintenance has a button for each of the two things that update on their own: it shows the installed core version (mihomo or meow-openwrt) against the latest release, and ClashWrt's version against the latest one.
 
-- **Update core** downloads the mihomo build for this CPU, keeps it where Settings → Storage says, and restarts the daemon if it was running.
+- **Update core** downloads the release for the installed core and this CPU — the meow-openwrt package and profile, or the mihomo build kept where Settings → Storage says — and restarts the daemon if it was running. A failed replacement puts the previous working core back.
 - **Update ClashWrt** re-runs the installer, which keeps `/etc/config/clashwrt`, `config.yaml` and the core. Whether the core was on or off at boot is kept too. It runs detached, with the log on the page, because it replaces the LuCI pages and restarts `rpcd` — expect to log in again at the end.
 
 **Every download is checked.** GitHub records a SHA-256 for every file attached to a release. A core whose `.gz` does not match is not installed (`core_verify '0'` allows releases GitHub gives no digest for); a ClashWrt release ships its own tarball and installer, and both must match too. This catches a download corrupted, cut short or swapped on the way — through a proxy node, say. It does not protect against a release that was bad at its source: neither mihomo nor ClashWrt signs its releases. The development branch has nothing to check against and says so.
@@ -150,22 +152,24 @@ KEEP_OLD_CORES=1 ... core-install            # update without removing anything
 ```sh
 wget -qO- https://raw.githubusercontent.com/mrFrok/clashwrt/main/uninstall.sh | sh
 
-KEEP_CORE=1 sh uninstall.sh        # leave mihomo installed
-KEEP_CONFIG=1 sh uninstall.sh      # leave /etc/mihomo and the UCI config
+KEEP_CORE=1 sh uninstall.sh        # leave the core installed
+KEEP_CONFIG=1 sh uninstall.sh      # leave /etc/mihomo, the UCI config and state
 ASSUME_YES=1 sh uninstall.sh       # do not ask
 ```
 
-It takes the ruleset down *before* deleting the scripts that know how, and removes the fw4 zone it created.
+It takes the ruleset down *before* deleting the scripts that know how, removes the fw4 zone it created, removes known ClashWrt state files (leaving unknown user files and a custom `/etc/init.d/mihomo` alone) and cleans its `/tmp` update leftovers.
 
 ## Storage and memory
 
-**Settings → Storage and memory.** The core and the dashboard are the only big things ClashWrt puts on a router — about 60 of its 65 MB — so each can be kept three ways:
+**Settings → Storage and memory.** The core and the dashboard are the only big things ClashWrt puts on a router. With meow-openwrt the core is one package on flash; with mihomo (about 60 MB on flash) it can be kept three ways, and the dashboard likewise:
 
 | `core_store` / `ui_store` | On flash | At boot |
 |---|---|---|
 | `flash` | the binary / the dashboard directory | nothing to do |
 | `gz` | the release's own `.gz` (22 MB) / the dashboard archive (2–10 MB) | unpacked into RAM, offline |
 | `ram` | a one-line note of the version | downloaded into RAM |
+
+`core_store` applies to mihomo; meow-openwrt is installed as an OpenWrt package and stays on flash.
 
 In the RAM modes `/usr/bin/mihomo` and `/etc/mihomo/ui` become symlinks into `/tmp`, so everything that runs `mihomo` by name still finds it. Moving between modes copies first and deletes last — there is never a moment without a core — and nothing moves into RAM unless there is clearly room: the router has 256 MB or more, free RAM stays above max(32 MB, 15 %), and `/tmp` keeps a quarter free. A packed core is checked against its recorded SHA-256 before every unpack.
 
@@ -346,6 +350,14 @@ If neither the config nor the wizard's answers say, the list is refused rather t
 
 **With meow-openwrt the core fills the set itself** ([`dns.nftset`](https://github.com/mrFrok/meow-openwrt/blob/main/docs/nftset.md)): under "direct except the lists" ClashWrt writes the key into `config.yaml` and points dnsmasq at the core, and meow adds the address of every answer its rules send to a proxy — `GEOSITE`, keyword and rule-set domains included, with no domain list in dnsmasq and no dnsmasq-full. Only a rule no address can stand for (a port, a source) still holds the set back.
 
+### Router's own traffic and explicit bypass rules
+
+Four options are off by default and set in `/etc/config/clashwrt`:
+
+- `router_proxy '1'` sends the router's own TCP and UDP traffic into the tun (filesystem checks, package manager, bots) — useful when the router resolves names through mihomo with fake-ip. It needs a tun mode (`tun`, `tproxy_tun`, `redirect_tun`); `router_bypass_user` (users such as `dnsmasq`, `ntp`) and `router_bypass_cgroup` (procd services such as `tailscale`) keep chosen programs direct. Cgroup matching needs `kmod-nft-socket`; a service not running is skipped. The watchdog calls `fw.sh check` while the remembered cgroup state exists, so a restarted bypassed service gets its rule refreshed.
+- `bypass_mark` (mark or `value/mask`), `bypass_dscp` and `bypass_port` (a port, range, or `tcp:`/`udp:` prefix) skip interception for traffic another package or QoS policy marked, or for chosen ports. They run after the DoT/DoH/QUIC rejects, so a bypass cannot let encrypted DNS or QUIC out, and never apply to fake-ip destinations.
+- In `auto_redirect` mode the core captures by itself, so `router_proxy` and the `bypass_*` options have no effect there and are logged as ignored.
+
 ```sh
 /usr/libexec/clashwrt/setctl.sh detect        # the direction, and where it came from
 /usr/libexec/clashwrt/setctl.sh status        # list age, what is in the kernel
@@ -363,7 +375,7 @@ mihomo rewrites its providers on every refresh — tens of MB a day with Re-filt
 - **Settings backup** (Maintenance) downloads one archive with `/etc/config/clashwrt`, `config.yaml` and your rule files, and restores it — after checking it. Restoring a different storage mode moves the core and the dashboard, with the same room checks.
 - **Logs**: mihomo's own log streamed from its API (which rule matched, which node carried it), and the system log around it.
 - **Proxies**: the groups of `config.yaml`, the node each one uses and a delay test, right in LuCI — enough to switch nodes on a router with no room for a web dashboard (meow-openwrt tiny on 16 MB of flash). The router asks the core, so its API may listen on `127.0.0.1` only.
-- **Web dashboard**: metacubexd, zashboard, Yacd, or any `.tar.gz` with an `index.html`. The API listens on every interface, so every config the wizard writes has a random `secret:` — enter it in the panel.
+- **Web dashboard**: metacubexd, zashboard, Yacd, or any `.tar.gz` with an `index.html`. The API listens on every interface, so every config the wizard writes has a random `secret:` — enter it in the panel. The core's `external-controller` and `secret` in `config.yaml` are the single source of truth for the API address; UCI `api_port` is only the fallback used when the file names no usable endpoint (and the default for configs the wizard generates).
 
 ## Configuration
 
@@ -380,13 +392,17 @@ config clashwrt 'config'
 	option self_mark '2'
 	option block_ipv6 '1'
 	option watchdog '1'
-	option core_store 'flash'     # flash | gz | ram
+	option core_store 'flash'     # mihomo: flash | gz | ram
 	option ui_store 'flash'
+	option core_type 'meow'       # meow | mihomo; upgrades without it keep mihomo
+	option core_profile 'full'    # full | lightweight | tiny | tiny-upx
 	option core_mem_limit 'auto'  # auto | off | MB
 	option core_verify '1'
 ```
 
-`auto` asks netifd which device backs `lan`/`wan`, so renamed bridges, PPPoE and DSA ports work as they are. Listening ports are **read from `config.yaml`**, so the firewall cannot drift from the daemon.
+`auto` asks netifd which device backs `lan`/`wan`, so renamed bridges, PPPoE and DSA ports work as they are. Listening ports are **read from `config.yaml`**, so the firewall cannot drift from the daemon. The core's `external-controller` and `secret` are read from the same file; `api_port` is only the fallback and the wizard's generation default.
+
+A few engineering options stay out of the LuCI form and are set in `/etc/config/clashwrt`: `extra_ports` (a list of extra local-service ports never intercepted), `bypass_set_max_domains` (the dnsmasq domain cap; by default about one domain per 4 KB of RAM, clamped to 20,000–300,000), `watchdog_url` and `watchdog_ctl_url` (lists of HTTP 204 probe URLs through the proxy and directly out of the WAN), and the firewall marks, routing tables, rule preference, tun wait and `manage_zone` which are in Settings → Advanced.
 
 Your mihomo config needs, depending on mode:
 

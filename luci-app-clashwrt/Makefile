@@ -5,8 +5,9 @@ PKG_VERSION:=1.9.7
 PKG_RELEASE:=1
 
 LUCI_TITLE:=LuCI interface for ClashWrt
-LUCI_DESCRIPTION:=Web interface for the mihomo transparent proxy firewall, \
-	including the four interception modes and their routing.
+LUCI_DESCRIPTION:=Web interface for the ClashWrt transparent proxy firewall \
+	(mihomo and meow-openwrt), including the four interception modes and their \
+	routing.
 LUCI_DEPENDS:=+clashwrt
 LUCI_PKGARCH:=all
 
