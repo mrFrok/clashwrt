@@ -898,7 +898,7 @@ return view.extend({
 			var port = uci.get('clashwrt', 'config', 'api_port') || 9090;
 			var key = cfg.secret || secret;
 			return window.fetch('http://' + window.location.hostname + ':' + port +
-				'/proxies/Proxy/delay?timeout=5000&url=' + encodeURIComponent('https://www.gstatic.com/generate_204'),
+				'/proxies/Proxy/delay?timeout=5000&url=' + encodeURIComponent('https://www.google.com/generate_204'),
 				{ headers: key ? { 'Authorization': 'Bearer ' + key } : {} })
 				.then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); })
 				.then(function (j) { if (!j || !j.delay) throw new Error('no delay'); return j.delay; });

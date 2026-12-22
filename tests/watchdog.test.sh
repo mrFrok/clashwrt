@@ -151,7 +151,7 @@ proxy-groups:
       - Auto
   - name: Auto
     type: url-test
-    url: https://www.gstatic.com/generate_204
+    url: https://www.google.com/generate_204
     interval: 300
   - name: "Auto UDP"
     type: url-test
@@ -162,7 +162,7 @@ rules:
   - MATCH,Proxy
 Y
 eq "retest list: url-test and fallback, block and flow" \
-	"Auto|https://www.gstatic.com/generate_204,Auto UDP|https://www.gstatic.com/generate_204,AI|http://cp.cloudflare.com/generate_204," \
+	"Auto|https://www.google.com/generate_204,Auto UDP|https://www.google.com/generate_204,AI|http://cp.cloudflare.com/generate_204," \
 	"$(retest_groups_list | tr '\t' '|' | tr '\n' ',')"
 
 # api_delay: Authorization only when config.yaml has a secret

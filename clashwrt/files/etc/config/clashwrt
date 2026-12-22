@@ -209,5 +209,5 @@ config clashwrt 'config'
 
 	# URLs that answer HTTP 204. Defaults to three well-known ones;
 	# watchdog_url is tried through the proxy, watchdog_ctl_url out of the WAN.
-	# list watchdog_url 'http://www.gstatic.com/generate_204'
-	# list watchdog_ctl_url 'http://www.gstatic.com/generate_204'
+	# list watchdog_url 'https://www.google.com/generate_204'
+	# list watchdog_ctl_url 'https://www.google.com/generate_204'

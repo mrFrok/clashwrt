@@ -1421,7 +1421,7 @@ return baseclass.extend({
 				L.push('    url: ' + yamlScalar(u));
 				L.push('    interval: 3600');
 				L.push('    path: ./providers/' + pn + '.yaml');
-				L.push('    health-check: {enable: true, url: "https://www.gstatic.com/generate_204", interval: 300}');
+				L.push('    health-check: {enable: true, url: "https://www.google.com/generate_204", interval: 300}');
 			});
 			L.push('');
 		}
@@ -1449,7 +1449,7 @@ return baseclass.extend({
 		var urlTest = function (name, list, filter) {
 			L.push('  - name: ' + name);
 			L.push('    type: url-test');
-			L.push('    url: https://www.gstatic.com/generate_204');
+			L.push('    url: https://www.google.com/generate_204');
 			L.push('    interval: 300');
 			L.push('    tolerance: 50');
 			L.push('    lazy: true');
@@ -1482,7 +1482,7 @@ return baseclass.extend({
 			var am = aiMembers(names, COUNTRIES[o.aiCountry] ? o.aiCountry : '');
 			L.push('  - name: ' + AI_GROUP);
 			L.push('    type: url-test');
-			L.push('    url: https://www.gstatic.com/generate_204');
+			L.push('    url: https://www.google.com/generate_204');
 			L.push('    interval: 300');
 			L.push('    tolerance: 50');
 			L.push('    lazy: true');

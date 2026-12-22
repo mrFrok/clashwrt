@@ -38,7 +38,7 @@ case "${1:-}" in
 		;;
 	delay)
 		[ -n "${2:-}" ] || die "usage: $0 delay <group>"
-		API_TIMEOUT=20 API_PATH="/group/$(urlenc "$2")/delay?url=$(urlenc "${3:-https://www.gstatic.com/generate_204}")&timeout=5000" api
+		API_TIMEOUT=20 API_PATH="/group/$(urlenc "$2")/delay?url=$(urlenc "${3:-https://www.google.com/generate_204}")&timeout=5000" api
 		;;
 	*)
 		die "usage: $0 proxies | select <group> <name> | delay <group>"

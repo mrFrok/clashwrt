@@ -52,7 +52,7 @@ FLAP_WINDOW=600
 RESET_GRACE=30
 RETEST_EVERY=60
 
-DEFAULT_URLS="http://www.gstatic.com/generate_204 http://cp.cloudflare.com/generate_204 http://www.google.com/generate_204"
+DEFAULT_URLS="https://www.google.com/generate_204 http://cp.cloudflare.com/generate_204"
 
 log() { logger -t "$NAME" "watchdog: $*"; return 0; }
 
@@ -183,7 +183,7 @@ retest_groups_list() {
 	}
 	function out() {
 		if (n != "" && (t == "url-test" || t == "fallback"))
-			print n "\t" (u != "" ? u : "https://www.gstatic.com/generate_204")
+			print n "\t" (u != "" ? u : "https://www.google.com/generate_204")
 		n = ""; t = ""; u = ""
 	}
 	/^[A-Za-z0-9_-]+:/ { out(); g = ($0 ~ /^proxy-groups:/); base = -1; next }
