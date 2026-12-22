@@ -159,4 +159,15 @@ eq "retest list: url-test and fallback, block and flow" \
 	"Auto|https://www.gstatic.com/generate_204,Auto UDP|https://www.gstatic.com/generate_204,AI|http://cp.cloudflare.com/generate_204," \
 	"$(retest_groups_list | tr '\t' '|' | tr '\n' ',')"
 
+# api_delay: Authorization only when config.yaml has a secret
+curl() { : > "$TMP/curl.args"; for a; do printf '[%s]\n' "$a" >> "$TMP/curl.args"; done; printf '{"delay":42}\n200'; }
+api_port=9090; TIMEOUT=5
+printf 'mode: rule\n' > "$CONF"
+out="$(api_delay Proxy 'http://probe')"
+case "$out" in *'"delay":42'*$'\n'200) pass "api_delay returns body and status" ;; *) fail "api_delay returns body and status ($out)" ;; esac
+grep -q '^\[-H\]$' "$TMP/curl.args" && fail "no secret: no Authorization header" || pass "no secret: no Authorization header"
+printf "secret: 's3cr3t' # note\n" > "$CONF"
+out="$(api_delay Proxy 'http://probe')"
+grep -q '^\[Authorization: Bearer s3cr3t\]$' "$TMP/curl.args" && pass "secret: Authorization header sent as one argument" || fail "secret: Authorization header sent as one argument"
+
 finish

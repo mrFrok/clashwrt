@@ -18,7 +18,7 @@
 # whose names carry a hash of their own contents. Change anything and every
 # URL changes with it; change nothing and republishing is a no-op.
 #
-# Usage: uistamp.sh apply | current | clean
+# Usage: uistamp.sh apply | current
 
 SRC="/usr/share/clashwrt/ui"
 WWW="/www/luci-static/resources"
@@ -39,12 +39,6 @@ token() {
 do_current() {
 	ls "$WWW/view/clashwrt"/*.js 2>/dev/null \
 		| sed -n 's/.*-\([0-9a-f]\{8\}\)\.js$/\1/p' | sort -u
-}
-
-do_clean() {
-	rm -f "$WWW/view/clashwrt"/*.js "$WWW/clashwrt"/*.js
-	rmdir "$WWW/view/clashwrt" "$WWW/clashwrt" 2>/dev/null
-	log "removed published pages"
 }
 
 do_apply() {
@@ -95,6 +89,5 @@ do_apply() {
 case "${1:-apply}" in
 	apply)   do_apply ;;
 	current) do_current ;;
-	clean)   do_clean ;;
-	*) echo "usage: $0 apply|current|clean" >&2; exit 1 ;;
+	*) echo "usage: $0 apply|current" >&2; exit 1 ;;
 esac

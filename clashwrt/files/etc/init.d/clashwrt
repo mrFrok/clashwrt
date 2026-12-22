@@ -1,9 +1,8 @@
 #!/bin/sh /etc/rc.common
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-# Late enough that mihomo (START=99 in its own init script) and the tun
-# device it creates normally exist by the time we look for them; the engine
-# waits and hotplug re-applies anyway if they do not.
+# Starts before mihomo (START=99) on boot: the engine waits up to tun_wait for
+# the tun device, and hotplug re-applies the routing once mihomo creates it.
 START=98
 STOP=05
 USE_PROCD=1
@@ -18,12 +17,6 @@ FLAG=/var/run/clashwrt/autobypass
 # watchdog: fw.sh refuses too, and this keeps the daemon down.
 switched_on() {
 	ls /etc/rc.d/S[0-9][0-9]clashwrt >/dev/null 2>&1
-}
-
-boot() {
-	# On boot, mihomo has not started yet, so the tun device cannot exist.
-	# Skip the wait here and let hotplug apply the routing once it appears.
-	start
 }
 
 # Also what a settings change runs: with no reload_service, rc.common's

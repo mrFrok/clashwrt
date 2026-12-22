@@ -147,13 +147,8 @@ api_secret() {
 api_delay() {
 	local g="$1" u="$2" secret
 	secret="$(api_secret)"
-	if [ -n "$secret" ]; then
-		curl -s -m "$((TIMEOUT + 3))" -H "Authorization: Bearer $secret" -w '\n%{http_code}' \
-			"http://127.0.0.1:${api_port}/proxies/$(urlenc "$g")/delay?url=$(urlenc "$u")&timeout=$((TIMEOUT * 1000))&expected=204" 2>/dev/null
-	else
-		curl -s -m "$((TIMEOUT + 3))" -w '\n%{http_code}' \
-			"http://127.0.0.1:${api_port}/proxies/$(urlenc "$g")/delay?url=$(urlenc "$u")&timeout=$((TIMEOUT * 1000))&expected=204" 2>/dev/null
-	fi
+	curl -s -m "$((TIMEOUT + 3))" ${secret:+-H "Authorization: Bearer $secret"} -w '\n%{http_code}' \
+		"http://127.0.0.1:${api_port}/proxies/$(urlenc "$g")/delay?url=$(urlenc "$u")&timeout=$((TIMEOUT * 1000))&expected=204" 2>/dev/null
 }
 
 # Sets PROBE_PX (ok|fail|skip), PROBE_DELAY and PROBE_WHY.

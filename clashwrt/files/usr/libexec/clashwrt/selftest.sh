@@ -17,9 +17,6 @@
 # Nothing here is persistent: a temporary nft table, a temporary netns and a
 # veth pair, all removed on exit.
 
-. /lib/functions.sh
-
-NAME="clashwrt-selftest"
 NS=clashwrt_st
 TABLE="inet clashwrt_st"
 PORT=7799
@@ -28,7 +25,6 @@ MARK=0x51
 RT_TABLE=155
 RT_PREF=12345
 
-config_load clashwrt
 # lan_device may be a list of networks; fw.sh resolves it, the first is used
 LAN_IF="$(/usr/libexec/clashwrt/fw.sh detect 2>/dev/null | sed -n 's/^lan_device:[[:space:]]*//p' | cut -d' ' -f1)"
 [ -n "$LAN_IF" ] || LAN_IF=br-lan
