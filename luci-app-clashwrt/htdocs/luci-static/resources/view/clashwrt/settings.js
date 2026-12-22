@@ -215,7 +215,7 @@ function buildStorage() {
 			opts: [
 				[ 'mihomo', _('mihomo') ],
 				[ 'meow:full', _('meow-openwrt full: every protocol') ],
-				[ 'meow:lightweight', _('meow-openwrt: tiny plus Shadowsocks, VMess, AnyTLS') ],
+				[ 'meow:lightweight', _('meow-openwrt: tiny plus Shadowsocks, VMess, AnyTLS, ShadowTLS') ],
 				[ 'meow:tiny', _('meow-openwrt tiny: Trojan, VLESS, Hysteria2') ],
 				[ 'meow:tiny-upx', _('meow-openwrt tiny UPX: same as tiny, smallest') ]
 			],

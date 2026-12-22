@@ -308,7 +308,7 @@ return view.extend({
 		var coreSel = E('select', { 'class': 'cbi-input-select' }, [
 			E('option', { 'value': 'mihomo' }, [ _('mihomo') ]),
 			showMeow ? E('option', { 'value': 'meow:full' }, [ _('meow-openwrt full: every protocol') ]) : '',
-			showMeow ? E('option', { 'value': 'meow:lightweight' }, [ _('meow-openwrt: tiny plus Shadowsocks, VMess, AnyTLS') ]) : '',
+			showMeow ? E('option', { 'value': 'meow:lightweight' }, [ _('meow-openwrt: tiny plus Shadowsocks, VMess, AnyTLS, ShadowTLS') ]) : '',
 			showMeow ? E('option', { 'value': 'meow:tiny' }, [ _('meow-openwrt tiny: Trojan, VLESS, Hysteria2') ]) : '',
 			showMeow ? E('option', { 'value': 'meow:tiny-upx' }, [ _('meow-openwrt tiny UPX: same as tiny, smallest') ]) : ''
 		]);

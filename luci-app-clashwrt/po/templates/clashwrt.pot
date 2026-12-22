@@ -1711,7 +1711,7 @@ msgstr ""
 msgid "meow-openwrt tiny: Trojan, VLESS, Hysteria2"
 msgstr ""
 
-msgid "meow-openwrt: tiny plus Shadowsocks, VMess, AnyTLS"
+msgid "meow-openwrt: tiny plus Shadowsocks, VMess, AnyTLS, ShadowTLS"
 msgstr ""
 
 msgid "meow-openwrt full: every protocol"
