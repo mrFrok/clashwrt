@@ -299,7 +299,7 @@ select_core() {
 	# place, so a nearly full flash must not force a switch to mihomo
 	MEOW_OK=0
 	if [ "$MEOW_ARCH_OK" = 1 ] &&
-		{ [ "$CUR_TYPE" = meow ] || [ "$FLASH_KB" -ge "$MEOW_TINY_UPX_KB" ]; }; then
+		{ { [ "$CUR_TYPE" = meow ] && [ "$HAVE_CORE" = 1 ]; } || [ "$FLASH_KB" -ge "$MEOW_TINY_UPX_KB" ]; }; then
 		MEOW_OK=1
 	fi
 	_mihomo_ok=0
@@ -336,7 +336,7 @@ select_core() {
 		# keep the installed profile available even when the free-space
 		# estimate (with its margin) does not include it: replacing it reuses
 		# the room its binary already holds
-		if [ "$CUR_TYPE" = meow ] && [ -n "$CUR_PROFILE" ]; then
+		if [ "$CUR_TYPE" = meow ] && [ "$HAVE_CORE" = 1 ] && [ -n "$CUR_PROFILE" ]; then
 			case " $_opts " in *" $CUR_PROFILE "*) ;; *) _opts="$_opts $CUR_PROFILE" ;; esac
 			_rec="$CUR_PROFILE"
 		fi

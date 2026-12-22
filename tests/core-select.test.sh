@@ -67,6 +67,10 @@ setup; HAVE_CORE=1; CUR_TYPE=meow; CUR_PROFILE=tiny-upx; FLASH_KB=$((MEOW_TINY_U
 eq "existing meow survives low free flash" "meow" "$CORE_TYPE"
 eq "and keeps tiny-upx" "tiny-upx" "$MEOW_PROFILE"
 
+setup; HAVE_CORE=0; CUR_TYPE=meow; CUR_PROFILE=full; FLASH_KB=$((MEOW_TINY_UPX_KB - 2000)); RAM_OK=0; select_core
+eq "dangling meow symlink on low flash falls back to mihomo" "mihomo" "$CORE_TYPE"
+eq "and does not inherit a stale meow profile" "" "$MEOW_PROFILE"
+
 setup; HAVE_CORE=1; CUR_TYPE=meow; CUR_PROFILE=full; FLASH_KB=$((MEOW_LIGHT_KB + 100)); RAM_OK=0; select_core
 eq "existing full is kept when thresholds only offer lightweight" "meow" "$CORE_TYPE"
 eq "with its own profile" "full" "$MEOW_PROFILE"
