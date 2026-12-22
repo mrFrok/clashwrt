@@ -24,11 +24,11 @@
 
 # shellcheck source=/dev/null
 . "${CLASHWRT_FUNCTIONS:-/lib/functions.sh}"
+# shellcheck source=room.sh
+. "${CLASHWRT_LIBEXEC:-$(dirname "$0")}/room.sh"
 
 NAME="clashwrt"
 RAM="${CLASHWRT_PROV_RAM:-/tmp/clashwrt-prov}"
-MEMINFO="${CLASHWRT_MEMINFO:-/proc/meminfo}"
-MIN_RAM_KB=196608	# a 256 MB router, as MemTotal sees it (updctl.sh)
 
 log() { logger -t "$NAME" "providers: $*"; return 0; }
 
@@ -38,13 +38,6 @@ load_cfg() {
 	config_get mihomo_dir config mihomo_dir       /etc/mihomo
 	CONF="$mihomo_dir/config.yaml"
 	FLASH="$mihomo_dir/.clashwrt-flash"
-}
-
-meminfo() { awk -v k="$1:" '$1 == k { print $2; f = 1 } END { if (!f) print 0 }' "$MEMINFO" 2>/dev/null; }
-
-# free and total KB of the filesystem holding $1
-df_kb() {
-	df -k "$1" 2>/dev/null | awk -v w="$2" 'END { for (i = 1; i <= NF; i++) if ($i ~ /%$/) { print (w == "free" ? $(i-1) : $(i-3)); exit } }'
 }
 
 # The directories the config's providers live in: the first part of every
@@ -63,28 +56,13 @@ provider_dirs() {
 	' "$CONF" | awk '!seen[$0]++'
 }
 
-size_kb() {
+dirs_kb() {
 	local t=0 d s
 	for d in "$@"; do
 		s="$(du -skL "$mihomo_dir/$d" 2>/dev/null | cut -f1)"
 		t=$((t + ${s:-0}))
 	done
 	echo "$t"
-}
-
-# Why RAM cannot take $1 KB more, or nothing when it can.
-no_room() {
-	local need=$(( $1 + 1024 )) total avail floor tfree tsize
-	total="$(meminfo MemTotal)"
-	avail="$(meminfo MemAvailable)"
-	[ "$total" -ge "$MIN_RAM_KB" ] || { echo "the router has under 256 MB of RAM"; return 0; }
-	floor=$((total * 15 / 100)); [ "$floor" -ge 32768 ] || floor=32768
-	[ $((avail - need)) -ge "$floor" ] || { echo "too little free RAM (${avail} KB free, ${need} KB needed)"; return 0; }
-	mkdir -p "$RAM" 2>/dev/null
-	tfree="$(df_kb "$RAM" free)"; tsize="$(df_kb "$RAM" size)"
-	case "$tfree$tsize" in ''|*[!0-9]*) echo "cannot measure /tmp"; return 0 ;; esac
-	[ $((tfree - need)) -ge $((tsize / 4)) ] || { echo "/tmp is nearly full"; return 0; }
-	return 1
 }
 
 in_ram() { [ -L "$mihomo_dir/$1" ]; }
@@ -132,8 +110,8 @@ do_place() {
 		for d in $dirs; do
 			if in_ram "$d" && [ -d "$RAM/$d" ]; then inram="$inram $d"; else onflash="$onflash $d"; fi
 		done
-		kb=$(( $(size_kb $onflash) * 2 + $(size_kb $inram) ))
-		why="$(no_room "$kb")"
+		kb=$(( $(dirs_kb $onflash) * 2 + $(dirs_kb $inram) ))
+		why="$(ram_no_room "$kb" "$RAM")"
 	fi
 
 	for d in $dirs; do
@@ -158,7 +136,7 @@ do_status() {
 		if in_ram "$d"; then ram="$ram $d"; else flash="$flash $d"; fi
 	done
 	if [ -n "$ram" ]; then
-		echo "providers: ram $(size_kb $ram) KB:$ram"
+		echo "providers: ram $(dirs_kb $ram) KB:$ram"
 	elif [ -n "$dirs" ]; then
 		echo "providers: flash: $(cat "$RAM.why" 2>/dev/null || echo "not placed yet")"
 	else

@@ -60,6 +60,10 @@ else
 	cw_proxy_url() { return 1; }
 	cw_curl() { curl "$@"; }
 fi
+# shellcheck source=core.sh
+. "${CLASHWRT_LIBEXEC:-$(dirname "$0")}/core.sh"
+# shellcheck source=room.sh
+. "${CLASHWRT_LIBEXEC:-$(dirname "$0")}/room.sh"
 
 
 # --------------------------------------------------------------------------
@@ -259,9 +263,9 @@ valid_tag() {
 # Where the core is, without asking GitHub anything: for the Storage tab.
 do_core_where() {
 	echo "core:      $(core_live_type)"
-	meow_live && echo "profile:   $(meow_live_profile)"
+	core_is_meow && echo "profile:   $(core_is_meow_profile)"
 	echo "store:     $(core_store)"
-	if meow_live; then
+	if core_is_meow; then
 		echo "location:  flash $(size_kb "$MEOW_BIN")K"
 	elif [ -L "$CORE_BIN" ]; then
 		echo "location:  ram $(size_kb "$RAM_CORE")K$( [ -f "$STORE_GZ" ] && echo ", packed on flash $(size_kb "$STORE_GZ")K")"
@@ -276,7 +280,7 @@ do_core_where() {
 
 do_core_status() {
 	local arch installed latest
-	if meow_live; then
+	if core_is_meow; then
 		arch="$(meow_arch 2>/dev/null)" || arch=""
 		installed="$(meow_installed 2>/dev/null)" || installed=""
 		latest="$(meow_latest)"
@@ -311,38 +315,10 @@ do_core_status() {
 # So the room is measured before anything is downloaded, and again before
 # anything is replaced.
 
-# Available kilobytes on the filesystem holding $1. The device column wraps
-# onto its own line when the name is long, so the Available column is found
-# relative to the field ending in "%" rather than by a fixed position.
-avail_kb() {
-	df -k "$1" 2>/dev/null |
-		awk 'END { for (i = 1; i <= NF; i++) if ($i ~ /%$/) { print $(i-1); exit } }'
-}
-
-# The mount point of the filesystem holding $1: the last field of df's
-# last line, whether or not the device column wrapped.
-mount_of() {
-	df -k "$1" 2>/dev/null | awk 'END { print $NF }'
-}
-
 # The type and options /proc/mounts lists for mount point $1, the last entry
 # winning as it does for the kernel.
 mount_info() {
 	awk -v m="$1" '$2 == m { t = $3 " " $4 } END { print t }' /proc/mounts 2>/dev/null
-}
-
-size_kb() {
-	local n
-	[ -f "$1" ] || { echo 0; return; }
-	n="$(wc -c < "$1")" || n=0
-	echo $(( ${n:-0} / 1024 ))
-}
-
-# MemAvailable in kB. A file in tmpfs is held in RAM, and df on a tmpfs only
-# reports its size limit (half the RAM by default), not what is actually free
-# with mihomo itself loaded.
-mem_avail_kb() {
-	awk '/^MemAvailable:/ { print $2; f = 1 } END { if (!f) print 0 }' /proc/meminfo 2>/dev/null
 }
 
 # RAM left over for everything else when the core is unpacked into tmpfs.
@@ -357,7 +333,7 @@ usable_kb() {
 	mp="$(mount_of "$dir")"
 	case "$(mount_info "$mp")" in
 		tmpfs\ *|ramfs\ *)
-			m=$(( $(mem_avail_kb) - MEM_RESERVE_KB ))
+			m=$(( $(meminfo_kb MemAvailable) - MEM_RESERVE_KB ))
 			[ "$m" -lt "$a" ] && a="$m"
 			;;
 	esac
@@ -471,7 +447,7 @@ gz_unpacked_kb() {
 estimate_core_kb() {
 	local gz="$1" cur=0
 	# meow is a fifth of mihomo's size, no guide to it
-	meow_live || cur="$(size_kb "$CORE_BIN")"
+	core_is_meow || cur="$(size_kb "$CORE_BIN")"
 	if [ "$cur" -gt 0 ]; then
 		echo $(( cur + cur / 8 ))
 	elif [ -n "$gz" ]; then
@@ -606,7 +582,7 @@ install_core_binary() {
 	esac
 
 	# meow's room is only had back by removing its package
-	if meow_live; then
+	if core_is_meow; then
 		echo "removing meow-openwrt to make room"
 		meow_remove_pkgs || { echo "ERROR: could not remove the meow-openwrt package; the old core is untouched" >&2; return 1; }
 	fi
@@ -616,7 +592,7 @@ install_core_binary() {
 	# in RAM, where there is room for one, brings it back if the write runs
 	# out of space: the half-written file goes first and frees what it took.
 	backup=""
-	if [ -f "$CORE_BIN" ] && flash_compresses && ! ram_no_room "$(size_kb "$CORE_BIN")" >/dev/null; then
+	if [ -f "$CORE_BIN" ] && flash_compresses && ! ram_no_room "$(size_kb "$CORE_BIN")" "$RAM_DIR" >/dev/null; then
 		mkdir -p "${RAM_DIR%/*}" && backup="${RAM_DIR}.old-core" && cp -f "$CORE_BIN" "$backup" || { rm -f "$backup"; backup=""; }
 	fi
 	if ! cp -f "$src" "$CORE_BIN"; then
@@ -676,7 +652,7 @@ list_cores() {
 		ver=""
 		is_elf "$r" && ver="$("$r" -v 2>&1 | head -n1 | grep -o 'v[0-9][^[:space:]]*' | head -n1)"
 		# the live core may be meow-openwrt, which says "Meow Meta 0.29.0"
-		[ "$f" = "$CORE_BIN" ] && meow_live && ver="$(meow_installed)"
+		[ "$f" = "$CORE_BIN" ] && core_is_meow && ver="$(meow_installed)"
 
 		if is_elf "$r" && "$r" -v 2>&1 | head -n1 | grep -qiE 'mihomo|meow meta'; then
 			if [ "$f" = "$CORE_BIN" ]; then
@@ -762,35 +738,11 @@ STORE_GZ="$STORE_DIR/mihomo.gz"
 # and what gz's file must still hash to before it is unpacked.
 STORE_NOTE="$STORE_DIR/mihomo.note"
 RETRY_PID="$RAM_DIR.retry.pid"
-MEMINFO="${CLASHWRT_MEMINFO:-/proc/meminfo}"
-# A "256 MB" router reports less in MemTotal (the kernel and Wi-Fi firmware
-# keep their share: an AX3000T shows about 230 MB), so 192 MB is the line.
-MIN_RAM_KB=196608
 
 core_store() {
 	case "$(uci -q get clashwrt.config.core_store)" in
 		gz) echo gz ;; ram) echo ram ;; *) echo flash ;;
 	esac
-}
-
-meminfo_kb() { awk -v k="$1:" '$1 == k { print $2; f = 1 } END { if (!f) print 0 }' "$MEMINFO" 2>/dev/null; }
-
-# Why RAM cannot take $1 KB more, or nothing (and failure) when it can: the
-# router has 256 MB or more, MemAvailable stays at max(32 MB, 15 % of RAM)
-# after it, and /tmp keeps a quarter of itself free.
-ram_no_room() {
-	local need=$(( $1 + 1024 )) total avail floor tfree tsize
-	total="$(meminfo_kb MemTotal)"
-	avail="$(meminfo_kb MemAvailable)"
-	[ "$total" -ge "$MIN_RAM_KB" ] || { echo "the router has under 256 MB of RAM"; return 0; }
-	floor=$((total * 15 / 100)); [ "$floor" -ge 32768 ] || floor=32768
-	[ $((avail - need)) -ge "$floor" ] || { echo "too little free RAM (${avail}K free, ${need}K needed, ${floor}K kept spare)"; return 0; }
-	mkdir -p "$RAM_DIR" 2>/dev/null
-	tfree="$(avail_kb "$RAM_DIR")"
-	tsize="$(df -k "$RAM_DIR" 2>/dev/null | awk 'END { for (i = 1; i <= NF; i++) if ($i ~ /%$/) { print $(i-3); exit } }')"
-	case "$tfree$tsize" in ''|*[!0-9]*) echo "cannot measure $RAM_DIR"; return 0 ;; esac
-	[ $((tfree - need)) -ge $((tsize / 4)) ] || { echo "$(mount_of "$RAM_DIR") is nearly full"; return 0; }
-	return 1
 }
 
 # A core sitting in RAM that runs and says it is mihomo.
@@ -806,7 +758,7 @@ link_core() {
 # that replaces it removes its package first if that is what the room takes.
 flash_core_kb() {
 	if [ -f "$CORE_BIN" ] && [ ! -L "$CORE_BIN" ]; then size_kb "$CORE_BIN"
-	elif meow_live; then size_kb "$MEOW_BIN"
+	elif core_is_meow; then size_kb "$MEOW_BIN"
 	else echo 0; fi
 }
 
@@ -929,7 +881,7 @@ do_core_install() {
 		echo "unpacking in $work (about ${need}K needed, $(usable_kb "$work")K usable)"
 	else
 		# a core already in RAM stays there until mihomo restarts on the new one
-		why="$(ram_no_room "$need")" &&
+		why="$(ram_no_room "$need" "$RAM_DIR")" &&
 			die "no room in RAM for the core: $why. Keep it on flash instead (Settings -> Storage)"
 		if [ "$mode" = gz ]; then
 			mkdir -p "$STORE_DIR" || die "cannot create $STORE_DIR"
@@ -1079,7 +1031,7 @@ do_core_boot() {
 do_core_env() {
 	local v total
 	# meow is not a Go program and sizes itself by the router's RAM
-	meow_live && return 0
+	core_is_meow && return 0
 	v="$(uci -q get clashwrt.config.core_mem_limit)"
 	case "$v" in
 		off) return 0 ;;
@@ -1133,7 +1085,7 @@ do_core_store() {
 	local new="$1" old running src ver arch asset sha="-" gzsha="-" kb est tmp plan why _v="" _a _g=""
 	case "$new" in flash|gz|ram) ;; *) die "usage: core-store flash|gz|ram" ;; esac
 	# a package's files are where the package manager put them
-	if meow_live; then
+	if core_is_meow; then
 		[ "$new" = flash ] && { echo "the core is already on flash"; return 0; }
 		die "meow-openwrt is installed as a package and stays on flash (it takes about $(size_kb "$MEOW_BIN")K there)"
 	fi
@@ -1164,7 +1116,7 @@ do_core_store() {
 
 	if [ "$src" != "$RAM_CORE" ]; then
 		kb="$(size_kb "$src")"
-		why="$(ram_no_room "$kb")" && die "no room in RAM for the core: $why"
+		why="$(ram_no_room "$kb" "$RAM_DIR")" && die "no room in RAM for the core: $why"
 	fi
 	arch="$(map_arch)" || die "unsupported CPU architecture"
 	asset="mihomo-linux-${arch}-${ver}.gz"
@@ -1270,9 +1222,7 @@ meow_pkg() {
 }
 
 # /usr/bin/mihomo is the link to meow's binary
-meow_live() { [ -L "$CORE_BIN" ] && [ "$(readlink "$CORE_BIN")" = "$MEOW_BIN" ]; }
-
-core_live_type() { if meow_live; then echo meow; else echo mihomo; fi; }
+core_live_type() { if core_is_meow; then echo meow; else echo mihomo; fi; }
 
 # opkg keeps a .control per installed package, apk on OpenWrt a .list
 meow_pkg_present() {
@@ -1285,7 +1235,7 @@ meow_pkgs_present() {
 	return 1
 }
 
-meow_live_profile() {
+core_is_meow_profile() {
 	local p
 	for p in tiny lightweight full; do
 		meow_pkg_present "$(meow_pkg "$p")" && { echo "$p"; return 0; }
@@ -1518,7 +1468,7 @@ do_meow_install() {
 	pidof mihomo >/dev/null 2>&1 && running=1
 	# a running meow is not replaced under itself; nor is anything, when its
 	# room has to be had back first
-	if [ "$running" = 1 ] && { meow_live || [ "$have" -lt "$need" ]; }; then
+	if [ "$running" = 1 ] && { core_is_meow || [ "$have" -lt "$need" ]; }; then
 		echo "stopping the core while it is replaced"
 		stop_core || { rm -rf "$tmp"; die "the core did not stop; nothing was changed"; }
 		stopped=1
@@ -1562,7 +1512,7 @@ do_meow_install() {
 	rm -rf "$tmp"
 
 	# /usr/bin/mihomo becomes the link; a core in RAM goes with it
-	if ! meow_live; then
+	if ! core_is_meow; then
 		rm -f "$CORE_BIN"
 		ln -s "$MEOW_BIN" "$CORE_BIN" || die "could not link $CORE_BIN to $MEOW_BIN"
 	fi

@@ -95,6 +95,10 @@ die() {
 . "${CLASHWRT_LIBEXEC:-/usr/libexec/clashwrt}/lock.sh"
 # shellcheck source=api.sh
 . "${CLASHWRT_LIBEXEC:-/usr/libexec/clashwrt}/api.sh"
+# shellcheck source=nft.sh
+. "${CLASHWRT_LIBEXEC:-/usr/libexec/clashwrt}/nft.sh"
+# shellcheck source=core.sh
+. "${CLASHWRT_LIBEXEC:-/usr/libexec/clashwrt}/core.sh"
 fw_lock() { cw_lock "$LOCKFILE" 30 firewall; }
 
 # ---------------------------------------------------------------------------
@@ -1084,20 +1088,13 @@ apply_block() {
 #                dnsmasq is pointed at the core (dns_core_on) for as long as
 #                the mode is on, and put back as it was afterwards.
 
-CORE_BIN="${CLASHWRT_CORE_BIN:-/usr/bin/mihomo}"
-MEOW_BIN="${CLASHWRT_MEOW_BIN:-/usr/bin/meow}"
 CONFCTL="${CLASHWRT_CONFCTL:-/usr/libexec/clashwrt/confctl.sh}"
 SETCTL="${CLASHWRT_SETCTL:-/usr/libexec/clashwrt/setctl.sh}"
 CORE_INIT="${CLASHWRT_CORE_INIT:-/etc/init.d/mihomo}"
 TUN_MARK_LINE="# ClashWrt: from here to the end of tun: follows Settings -> Interception mode (auto_redirect)"
 TUN_MANAGED="enable auto-route auto-redirect dns-hijack route-address route-address-set route-exclude-address route-exclude-address-set route-address-dns block-encrypted-dns block-encrypted-dns-address"
 
-core_is_meow() { [ -L "$CORE_BIN" ] && [ "$(readlink "$CORE_BIN")" = "$MEOW_BIN" ]; }
 core_running() { pidof mihomo >/dev/null 2>&1 || pidof meow >/dev/null 2>&1; }
-# Whether an nft table exists, from the list of table names. 'nft list table'
-# would answer too, but it prints every element of every set in it -- the
-# bypass list is thousands of networks -- and the Overview asks every 5 s.
-nft_has_table() { nft list tables 2>/dev/null | grep -qxF "table $1"; }
 core_table() { nft_has_table "inet meow"; }
 # config.yaml asks the core to capture (core-sync wrote the keys)
 core_marked() { [ -f "$MIHOMO_CONF" ] && grep -qF "$TUN_MARK_LINE" "$MIHOMO_CONF"; }

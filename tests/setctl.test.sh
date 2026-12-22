@@ -23,7 +23,8 @@ X
 chmod +x "$TMP"/bin/*
 
 export PATH="$TMP/bin:$PATH" UCI_DB="$TMP/db" LOGGER_OUT="$TMP/logger.log" NFT_LOADED="$TMP/loaded" \
-	CLASHWRT_FUNCTIONS="$T/shim/functions.sh" CLASHWRT_STATE_DIR="$TMP/state"
+	CLASHWRT_FUNCTIONS="$T/shim/functions.sh" CLASHWRT_STATE_DIR="$TMP/state" \
+	CLASHWRT_LIBEXEC="$T/../clashwrt/files/usr/libexec/clashwrt"
 
 uci set "dhcp.@dnsmasq[0].confdir=$TMP/dnsmasq.d"
 uci set "clashwrt.config.mihomo_dir=$TMP/mihomo"

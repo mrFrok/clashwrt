@@ -21,6 +21,13 @@ for a; do [ "$prev" = -o ] && o="$a"; prev="$a"; done
 cp "$SRV/ui.tar.gz" "$o"
 X
 printf '#!/bin/sh\nexit 1\n' > "$TMP/bin/pidof"
+# room checks read df: report a roomy tmpfs so the test does not depend on
+# how full the host's /tmp is
+cat > "$TMP/bin/df" <<'X'
+#!/bin/sh
+echo "Filesystem 1K-blocks Used Available Use% Mounted on"
+echo "tmpfs 2097152 1 1048576 1% /"
+X
 chmod +x "$TMP/bin/"*
 mem() { printf 'MemTotal: %s kB\nMemAvailable: %s kB\n' "$1" "$2" > "$TMP/meminfo"; }
 mem 524288 400000

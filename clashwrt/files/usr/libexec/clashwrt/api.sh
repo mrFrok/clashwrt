@@ -49,6 +49,24 @@ api_yaml_scalar() {
 	' "$1"
 }
 
+# API helpers also need the URL encoder for group names; the router's busybox
+# may have no od, so it uses only printf.
+urlenc() {
+	local LC_ALL=C s="$1" rest c v
+	while [ -n "$s" ]; do
+		rest="${s#?}"
+		c="${s%"$rest"}"
+		s="$rest"
+		case "$c" in
+			[!\ -~])
+				v="$(printf '%02x' "'$c")"
+				printf '%%%s' "${v#"${v%??}"}"
+				;;
+			*) printf '%%%02x' "'$c" ;;
+		esac
+	done
+}
+
 api_secret() {
 	api_yaml_scalar "$1" secret
 }

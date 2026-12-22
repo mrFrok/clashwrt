@@ -99,27 +99,6 @@ load_cfg() {
 	CONF="$mihomo_dir/config.yaml"
 }
 
-# Every byte as %XX: group names and URLs go into a query string, and a group
-# called "Auto Select" or one in Cyrillic must survive that. Pure shell: the
-# router's busybox has no od. Printable ASCII costs no process; only a byte
-# outside it takes one, because printf then reports it sign-extended and the
-# low two digits are the byte.
-urlenc() {
-	local LC_ALL=C s="$1" rest c v
-	while [ -n "$s" ]; do
-		rest="${s#?}"
-		c="${s%"$rest"}"
-		s="$rest"
-		case "$c" in
-			[!\ -~])
-				v="$(printf '%02x' "'$c")"
-				printf '%%%s' "${v#"${v%??}"}"
-				;;
-			*) printf '%%%02x' "'$c" ;;
-		esac
-	done
-}
-
 # The group to time. An explicit UCI value wins; otherwise the terminal MATCH
 # rule names what everything unmatched goes through, which is the thing whose
 # health matters. DIRECT or REJECT name no group, and "Proxy" is what the

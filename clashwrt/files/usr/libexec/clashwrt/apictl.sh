@@ -18,23 +18,6 @@ die() { echo "ERROR: $*" >&2; exit 1; }
 # shellcheck source=api.sh
 . "$(dirname "$0")/api.sh"
 
-# every byte as %XX, as watchdog.sh does it (busybox has no od)
-urlenc() {
-	local LC_ALL=C s="$1" rest c v
-	while [ -n "$s" ]; do
-		rest="${s#?}"
-		c="${s%"$rest"}"
-		s="$rest"
-		case "$c" in
-			[!\ -~])
-				v="$(printf '%02x' "'$c")"
-				printf '%%%s' "${v#"${v%??}"}"
-				;;
-			*) printf '%%%02x' "'$c" ;;
-		esac
-	done
-}
-
 api() {
 	local base secret
 	base="$(api_base_url "$CONF" "$(uci -q get clashwrt.config.api_port 2>/dev/null)")"

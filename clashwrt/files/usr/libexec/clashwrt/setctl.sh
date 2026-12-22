@@ -56,13 +56,13 @@ else
 	cw_proxy_url() { return 1; }
 	cw_curl() { curl "$@"; }
 fi
+# shellcheck source=nft.sh
+. "${CLASHWRT_LIBEXEC:-$(dirname "$0")}/nft.sh"
+# shellcheck source=core.sh
+. "${CLASHWRT_LIBEXEC:-$(dirname "$0")}/core.sh"
 
 NAME="clashwrt"
 TABLE="inet clashwrt"
-# Whether an nft table exists, from the list of table names. 'nft list table'
-# would answer too, but it prints every element of every set in it -- the
-# bypass list is thousands of networks -- and the Overview asks every 5 s.
-nft_has_table() { nft list tables 2>/dev/null | grep -qxF "table $1"; }
 SET4="bypass4"
 SET4_DNS="bypass4_dns"
 STATE_DIR="${CLASHWRT_STATE_DIR:-/etc/clashwrt}"
@@ -620,8 +620,7 @@ domains_usable() {
 # meow-openwrt fills bypass4_dns itself (dns.nftset): every DNS answer whose
 # domain its rules send to a proxy, GEOSITE and keyword rules included, with
 # no domain list in dnsmasq. fw.sh writes the key into config.yaml.
-meow_live() { [ "$(readlink "${CLASHWRT_BIN_DIR:-/usr/bin}/mihomo" 2>/dev/null)" = "${CLASHWRT_BIN_DIR:-/usr/bin}/meow" ]; }
-core_fills_set() { meow_live && [ "$set_mode" = "include" ]; }
+core_fills_set() { core_is_meow && [ "$set_mode" = "include" ]; }
 
 # Writes nftset= lines for CONF_DOMAINS into dnsmasq's conf dir, or removes
 # them when there is nothing to write. dnsmasq reads them only on start, so

@@ -60,13 +60,11 @@ die() {
 # shows up as an error in LuCI rather than a request that never returns.
 # shellcheck source=lock.sh
 . "${CLASHWRT_LIBEXEC:-/usr/libexec/clashwrt}/lock.sh"
+# shellcheck source=nft.sh
+. "${CLASHWRT_LIBEXEC:-/usr/libexec/clashwrt}/nft.sh"
 take_lock() { cw_lock "$LOCKFILE" 10 switch; }
 
 proxy_enabled() { [ "$(uci -q get "$NAME.config.enabled")" = "1" ]; }
-# Whether an nft table exists, from the list of table names. 'nft list table'
-# would answer too, but it prints every element of every set in it -- the
-# bypass list is thousands of networks -- and the Overview asks every 5 s.
-nft_has_table() { nft list tables 2>/dev/null | grep -qxF "table $1"; }
 rules_present() { nft_has_table "inet clashwrt"; }
 core_running()  { pidof mihomo >/dev/null 2>&1; }
 core_installed() { [ -x "$CORE_INIT" ] && { command -v mihomo >/dev/null 2>&1 || [ -x /usr/bin/mihomo ]; }; }

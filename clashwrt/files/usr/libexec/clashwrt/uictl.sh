@@ -34,6 +34,8 @@ else
 	cw_proxy_url() { return 1; }
 	cw_curl() { curl "$@"; }
 fi
+# shellcheck source=room.sh
+. "${CLASHWRT_LIBEXEC:-$(dirname "$0")}/room.sh"
 
 config_load clashwrt
 config_get MIHOMO_DIR config mihomo_dir /etc/mihomo
@@ -44,29 +46,11 @@ UI_GZ="$STORE_DIR/ui.tar.gz"
 # "<url> <label>" of the dashboard kept, for ram to fetch again
 UI_NOTE="$STORE_DIR/ui.note"
 UI_RAM="${CLASHWRT_UI_RAM:-/tmp/clashwrt-ui}"
-MEMINFO="${CLASHWRT_MEMINFO:-/proc/meminfo}"
 
 ui_store() {
 	case "$(uci -q get clashwrt.config.ui_store)" in
 		gz) echo gz ;; ram) echo ram ;; *) echo flash ;;
 	esac
-}
-
-avail_kb() {
-	df -k "$1" 2>/dev/null | awk 'END { for (i = 1; i <= NF; i++) if ($i ~ /%$/) { print $(i-1); exit } }'
-}
-meminfo_kb() { awk -v k="$1:" '$1 == k { print $2; f = 1 } END { if (!f) print 0 }' "$MEMINFO" 2>/dev/null; }
-
-# Why RAM cannot take $1 KB more, or nothing (and failure) when it can; the
-# same measure as for the core and the providers.
-ram_no_room() {
-	local need=$(( $1 + 1024 )) total avail floor
-	total="$(meminfo_kb MemTotal)"
-	avail="$(meminfo_kb MemAvailable)"
-	[ "$total" -ge 196608 ] || { echo "the router has under 256 MB of RAM"; return 0; }
-	floor=$((total * 15 / 100)); [ "$floor" -ge 32768 ] || floor=32768
-	[ $((avail - need)) -ge "$floor" ] || { echo "too little free RAM (${avail}K free, ${need}K needed)"; return 0; }
-	return 1
 }
 
 dir_kb() { du -sk "$1" 2>/dev/null | awk '{ print $1 + 0 }'; }
@@ -238,7 +222,7 @@ install_from() {
 		rm -rf "$UI_RAM"; rm -f "$UI_GZ" "$UI_NOTE"
 		;;
 	gz|ram)
-		why="$(ram_no_room "$(dir_kb "$root")")" && { rm -rf "$tmp"; die "no room in RAM for the dashboard: $why"; }
+		why="$(ram_no_room "$(dir_kb "$root")" "$UI_RAM")" && { rm -rf "$tmp"; die "no room in RAM for the dashboard: $why"; }
 		if [ "$mode" = gz ]; then
 			keep_gz "$tgz" || { rm -rf "$tmp"; die "could not keep the dashboard on flash"; }
 		else
@@ -316,7 +300,7 @@ do_store() {
 		;;
 	gz|ram)
 		if [ "$src" != "$UI_RAM" ]; then
-			why="$(ram_no_room "$(dir_kb "$src")")" && die "no room in RAM for the dashboard: $why"
+			why="$(ram_no_room "$(dir_kb "$src")" "$UI_RAM")" && die "no room in RAM for the dashboard: $why"
 		fi
 		if [ "$new" = gz ]; then
 			tmp="$(mktemp -d /tmp/clashwrt-ui.XXXXXX)" || die "cannot create a temporary directory"

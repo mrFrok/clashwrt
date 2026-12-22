@@ -44,7 +44,7 @@ uci set "clashwrt.config.mihomo_dir=$S"
 printf '1.2.3.0/24\n' > "$S/state/bypass4.list"
 sed 's/^MAX_LIST_ENTRIES=.*/MAX_LIST_ENTRIES=20/' "$L/setctl.sh" > "$S/setctl.sh"
 PATH="$S/bin:$PATH" UCI_DB="$S/db" LOGGER_OUT="$S/log" CLASHWRT_FUNCTIONS="$T/shim/functions.sh" \
-	CLASHWRT_STATE_DIR="$S/state" sh "$S/setctl.sh" update force >/dev/null 2>&1
+	CLASHWRT_STATE_DIR="$S/state" CLASHWRT_LIBEXEC="$L" sh "$S/setctl.sh" update force >/dev/null 2>&1
 eq "an oversized list leaves the previous one in place" "1.2.3.0/24" "$(cat "$S/state/bypass4.list")"
 grep -q "more than 20 networks" "$S/log" && pass "and says why" || fail "and says why"
 grep -q -- "--max-filesize" "$L/setctl.sh" && pass "the download itself is capped" || fail "the download itself is capped"
