@@ -47,4 +47,33 @@ sed -i 's#^repo=.*#repo=https://github.com/mrFrok/clashwrt/releases/download/v9.
 st="$(sh /usr/libexec/clashwrt/updctl.sh self-status 2>&1)"
 case "$st" in *"update:    current"*) pass "and the 1.4.0 form" ;; *) fail "and the 1.4.0 form ($st)" ;; esac
 
+# uninstall: owned state and temp dirs go, a user's own mihomo init stays
+printf '#!/bin/sh\n# my own mihomo init\n' > /etc/init.d/mihomo
+mkdir -p /etc/clashwrt/store /tmp/clashwrt-selfupdate.TestDir
+: > /etc/clashwrt/bypass4.list
+: > /etc/clashwrt/doh4.list
+: > /etc/clashwrt/store/mihomo.note
+: > /etc/clashwrt-dns.bak
+: > /etc/clashwrt-ai-dns.list
+: > /etc/clashwrt-dns-core.state
+out="$(ASSUME_YES=1 sh "$T/../uninstall.sh" 2>&1)"
+rc=$?
+eq "uninstall runs" "0" "$rc"
+[ ! -e /etc/clashwrt ] && pass "uninstall removes its state directory" || fail "uninstall removes its state directory"
+[ ! -e /etc/clashwrt-dns.bak ] && [ ! -e /etc/clashwrt-ai-dns.list ] && [ ! -e /etc/clashwrt-dns-core.state ] &&
+	pass "uninstall removes DNS state files" || fail "uninstall removes DNS state files"
+[ ! -e /tmp/clashwrt-selfupdate.TestDir ] && pass "uninstall removes self-update temp dirs" || fail "uninstall removes self-update temp dirs"
+[ -f /etc/init.d/mihomo ] && grep -q 'my own mihomo init' /etc/init.d/mihomo &&
+	pass "uninstall keeps a custom mihomo init script" || fail "uninstall keeps a custom mihomo init script"
+[ ! -e /etc/config/clashwrt ] && pass "uninstall removes the package config" || fail "uninstall removes the package config"
+
+# an unknown file in /etc/clashwrt is user data and keeps the directory
+mkdir -p /etc/clashwrt
+echo keep > /etc/clashwrt/user-data.txt
+: > /etc/clashwrt/doh4.list
+ASSUME_YES=1 sh "$T/../uninstall.sh" >/dev/null 2>&1
+[ -f /etc/clashwrt/user-data.txt ] && [ ! -e /etc/clashwrt/doh4.list ] &&
+	pass "uninstall keeps unknown files in its state directory" || fail "uninstall keeps unknown files in its state directory"
+rm -rf /etc/clashwrt
+
 finish

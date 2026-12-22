@@ -11,7 +11,8 @@
 #
 # Environment:
 #   KEEP_CORE=1     leave /usr/bin/mihomo in place
-#   KEEP_CONFIG=1   leave /etc/mihomo and /etc/config/clashwrt in place
+#   KEEP_CONFIG=1   leave /etc/mihomo, /etc/config/clashwrt and ClashWrt's
+#                   state files (/etc/clashwrt, DNS backups) in place
 #   ASSUME_YES=1    do not ask
 
 # Deliberately no `set -e`. Aborting an uninstall partway is worse than either
@@ -33,6 +34,31 @@ mihomo_dir_safe() {
 		*..*|*" "*|/etc|/etc/|/usr|/usr/*|/bin*|/sbin*|/lib*|/proc*|/sys*|/dev*|/rom*|/overlay|/overlay/|/www|/www/|/root|/root/|/tmp|/tmp/|/var|/var/) return 1 ;;
 	esac
 	[ -d "$1" ] && [ ! -L "$1" ]
+}
+
+# Reset the systems that need it and leave nothing of ClashWrt's own state
+# behind. Only known state/config filenames are removed; an unknown file in
+# /etc/clashwrt keeps the directory, so hand-placed data is not wiped.
+clean_clashwrt_state() {
+	local d=/etc/clashwrt
+	if [ -d "$d" ] && [ ! -L "$d" ]; then
+		rm -f "$d"/bypass4.list "$d"/bypass4.stamp \
+			"$d"/config4.list "$d"/config4.list.[0-9]* \
+			"$d"/config-domains.list "$d"/config-domains.list.[0-9]* \
+			"$d"/config.notes "$d"/config.notes.[0-9]* \
+			"$d"/config.sig "$d"/config.sig.[0-9]* \
+			"$d"/doh4.list "$d"/doh4.list.[0-9]* "$d"/doh4.stamp \
+			"$d"/.recs.[0-9]* "$d"/.ips.[0-9]* "$d"/.doms.[0-9]* \
+			"$d"/.notes.[0-9]* "$d"/.gap.[0-9]* "$d"/.core.[0-9]* \
+			"$d"/.load.[0-9]*
+		if [ -d "$d/store" ] && [ ! -L "$d/store" ]; then
+			rm -f "$d/store/ui.tar.gz" "$d/store/ui.note" \
+				"$d/store/mihomo.gz" "$d/store/mihomo.note" "$d/store/meow.note"
+			rmdir "$d/store" 2>/dev/null || true
+		fi
+		rmdir "$d" 2>/dev/null || true
+	fi
+	rm -f /etc/clashwrt-dns.bak /etc/clashwrt-ai-dns.list /etc/clashwrt-dns-core.state
 }
 
 say()  { echo "==> $*"; }
@@ -169,7 +195,8 @@ if [ -f /etc/crontabs/root ]; then
 	sed -i '\|/usr/libexec/clashwrt/setctl.sh|d' /etc/crontabs/root
 	/etc/init.d/cron restart >/dev/null 2>&1 || true
 fi
-rm -f /tmp/clashwrt-update.log /tmp/clashwrt-selfupdate.sh /tmp/clashwrt-selfupdate-run.sh
+rm -rf /tmp/clashwrt-update.log /tmp/clashwrt-selfupdate.sh \
+	/tmp/clashwrt-selfupdate-run.sh /tmp/clashwrt-selfupdate.*
 
 # --------------------------------------------------------------------------
 # core and configuration
@@ -177,9 +204,16 @@ rm -f /tmp/clashwrt-update.log /tmp/clashwrt-selfupdate.sh /tmp/clashwrt-selfupd
 
 if [ "${KEEP_CORE:-0}" != "1" ]; then
 	say "removing the mihomo core"
-	/etc/init.d/mihomo stop    >/dev/null 2>&1 || true
-	/etc/init.d/mihomo disable >/dev/null 2>&1 || true
-	rm -f /etc/init.d/mihomo
+	if [ -f /etc/init.d/mihomo ]; then
+		/etc/init.d/mihomo stop    >/dev/null 2>&1 || true
+		/etc/init.d/mihomo disable >/dev/null 2>&1 || true
+		if grep -q '^# written by clashwrt' /etc/init.d/mihomo ||
+			grep -qF 'procd_set_param command "$MIHOMO_BIN" -d "$MIHOMO_DIR"' /etc/init.d/mihomo; then
+			rm -f /etc/init.d/mihomo
+		else
+			warn "keeping your own /etc/init.d/mihomo; remove it by hand if it is no longer needed"
+		fi
+	fi
 	rm -f /usr/bin/mihomo
 	# meow-openwrt came as a package, and goes as one
 	for p in meow-tiny meow meow-full; do
@@ -201,8 +235,10 @@ if [ "${KEEP_CONFIG:-0}" != "1" ]; then
 		warn "not removing '$MIHOMO_DIR': it does not look like mihomo's own directory; remove it by hand if it is"
 	fi
 	rm -f /etc/config/clashwrt
+	say "removing ClashWrt state files"
+	clean_clashwrt_state
 else
-	say "keeping $MIHOMO_DIR and /etc/config/clashwrt"
+	say "keeping $MIHOMO_DIR, /etc/config/clashwrt and ClashWrt state files"
 fi
 
 rm -f /tmp/luci-indexcache* 2>/dev/null || true
