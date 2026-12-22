@@ -71,7 +71,7 @@ ClashWrt отвечает только за файрвол и маршрутиз
 
 Роутер со 128 МБ RAM *и* маленьким флешем не потянет mihomo вовсе — дайте ему флеш через [extroot](https://openwrt.org/docs/guide-user/additional-software/extroot_configuration) на USB-флешке — или поставьте meow-openwrt.
 
-**meow-openwrt — выбор по умолчанию для новых установок.** [meow-openwrt](https://github.com/mrFrok/meow-openwrt) — совместимое с mihomo ядро на Rust: тот же `config.yaml` и REST API, пакет на 4–8 МБ и несколько МБ RAM. Есть сборки для `aarch64_*` (Filogic, Rockchip), ARMv7 — `arm_cortex-a7_neon-vfpv4` (IPQ40xx), `arm_cortex-a15_neon-vfpv4` (IPQ806x), `arm_cortex-a9_vfpv3-d16` (mvebu), `arm_cortex-a9_neon` и `arm_cortex-a9` (BCM53xx, без FPU) — `mipsel_24kc` (MT7621) и `mips_24kc` (ath79). Новые установки на этих платформах выбирают `full`; там, где сборки meow нет, ставится mihomo, а существующие установки сохраняют своё ядро, пока вы не выберете другое.
+**meow-openwrt — выбор по умолчанию для новых установок.** [meow-openwrt](https://github.com/mrFrok/meow-openwrt) — совместимое с mihomo ядро на Rust: тот же `config.yaml` и REST API, пакет на 3,5–8 МБ и несколько МБ RAM. Есть сборки для `aarch64_*` (Filogic, Rockchip), ARMv7 — `arm_cortex-a7_neon-vfpv4` (IPQ40xx), `arm_cortex-a15_neon-vfpv4` (IPQ806x), `arm_cortex-a9_vfpv3-d16` (mvebu), `arm_cortex-a9_neon` и `arm_cortex-a9` (BCM53xx, без FPU) — `mipsel_24kc` (MT7621) и `mips_24kc` (ath79). Новые установки на этих платформах выбирают `lightweight`, если он помещается (иначе — меньшую подходящую сборку); там, где сборки meow нет, ставится mihomo, а существующие установки сохраняют своё ядро и выбранный профиль, пока вы не выберете другое.
 
 | Сборка | Протоколы | Флеш (распакованное) |
 |---|---|---|
@@ -80,11 +80,11 @@ ClashWrt отвечает только за файрвол и маршрутиз
 | `lightweight` | tiny и ещё Shadowsocks, VMess, AnyTLS, ShadowTLS | ~12 МБ |
 | `full` | все протоколы meow | ~18,5 МБ |
 
-Узлы протоколов, которых нет в выбранной сборке, будут недоступны, остальные работают. ClashWrt ставит meow пакетом из релиза (`.apk` на 25.x, `.ipk` на более ранних) с проверкой SHA-256 от GitHub и делает `/usr/bin/mihomo` ссылкой на `/usr/bin/meow`, так что остальной ClashWrt запускает его так же, как mihomo. Оно всегда хранится на флеше, а предел памяти для Go к нему не относится. Переключиться в любую сторону можно в **Настройки → Хранение и память → Ядро прокси**, в мастере настройки или командой
+`lightweight` покрывает все протоколы мастера ClashWrt, кроме TUIC (VLESS/Reality, Trojan, Hysteria2, Shadowsocks, VMess), а также все режимы перехвата и дашборды ClashWrt; TUIC не реализован в meow ни в одном профиле, для TUIC-узлов нужен mihomo. `full` добавляет функции, которые ClashWrt не требует: Snell, VLESS encryption, ECH/restls/JLS/kcptun, DoH HTTP/2, DoQ/DoH HTTP/3, TLS API, дополнительные inbounds, а также постоянные logbook и traffic ledger. Узлы протоколов, которых нет в выбранной сборке, будут недоступны, остальные работают. ClashWrt ставит meow пакетом из релиза (`.apk` на 25.x, `.ipk` на более ранних) с проверкой SHA-256 от GitHub и делает `/usr/bin/mihomo` ссылкой на `/usr/bin/meow`, так что остальной ClashWrt запускает его так же, как mihomo. Оно всегда хранится на флеше, а предел памяти для Go к нему не относится. Переключиться в любую сторону можно в **Настройки → Хранение и память → Ядро прокси**, в мастере настройки или командой
 
 ```sh
-/usr/libexec/clashwrt/updctl.sh core-use meow            # по умолчанию full
-/usr/libexec/clashwrt/updctl.sh core-use meow tiny-upx   # или tiny, lightweight
+/usr/libexec/clashwrt/updctl.sh core-use meow            # по умолчанию lightweight
+/usr/libexec/clashwrt/updctl.sh core-use meow full       # или tiny-upx, tiny
 /usr/libexec/clashwrt/updctl.sh core-use mihomo          # обратно; пакет meow удаляется
 ```
 
@@ -102,7 +102,7 @@ wget -qO- https://raw.githubusercontent.com/mrFrok/clashwrt/main/install.sh | sh
 Установщик показывает объём RAM и свободное место на флеше и спрашивает, как устанавливать: **быстро**, со всеми рекомендуемыми ответами, или выбрать каждый пункт самому (Enter — рекомендация, рассчитанная по этим цифрам). Если LuCI на русском, установщик тоже говорит по-русски.
 
 1. **Версия** — последний релиз (с проверкой SHA-256) или ветка разработки.
-2. **Какое ядро** — meow-openwrt (по умолчанию `full`) или mihomo, и какая сборка meow. Спрашивается и в быстром режиме, если возможны оба; существующие установки сохраняют своё ядро, пока вы не выберете другое, а платформы без сборки meow получают mihomo. В команде: `... | CORE_TYPE=meow MEOW_PROFILE=tiny sh` (или `tiny-upx`, `lightweight`, `full`; `CORE_TYPE=mihomo` принудительно выбирает mihomo).
+2. **Какое ядро** — meow-openwrt (по умолчанию `lightweight`) или mihomo, и какая сборка meow. Спрашивается и в быстром режиме, если возможны оба; существующие установки сохраняют своё ядро, пока вы не выберете другое, а платформы без сборки meow получают mihomo. В команде: `... | CORE_TYPE=meow MEOW_PROFILE=tiny sh` (или `tiny-upx`, `lightweight`, `full`; `CORE_TYPE=mihomo` принудительно выбирает mihomo).
 3. **Где хранить ядро** — на флеше, сжатым на флеше или только в RAM. Спрашивается и в быстром режиме; предлагается только то, что помещается, а для недоступного написано почему. Выбрать сразу в команде: `wget -qO- https://raw.githubusercontent.com/mrFrok/clashwrt/main/install.sh | CORE_STORE=ram sh` (`flash`, `gz` или `ram`). Для meow не спрашивается: оно хранится на флеше.
 4. **Дашборд** — metacubexd, zashboard, Yacd-meta или без него, и где его хранить.
 5. **dnsmasq-full** — чтобы набор обхода брал домены из вашего конфига (только для mihomo: meow-openwrt заполняет набор сам, и вопроса нет).
@@ -395,7 +395,7 @@ config clashwrt 'config'
 	option core_store 'flash'     # mihomo: flash | gz | ram
 	option ui_store 'flash'
 	option core_type 'meow'       # meow | mihomo; обновлённые конфиги без него остаются на mihomo
-	option core_profile 'full'    # full | lightweight | tiny | tiny-upx
+	option core_profile 'lightweight'  # lightweight | full | tiny | tiny-upx
 	option core_mem_limit 'auto'  # auto | off | МБ
 	option core_verify '1'
 ```

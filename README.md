@@ -71,7 +71,7 @@ The installer reads the core's exact unpacked size off the release before downlo
 
 A router with 128 MB of RAM *and* little flash cannot run mihomo at all — give it the flash with [extroot](https://openwrt.org/docs/guide-user/additional-software/extroot_configuration) on a USB stick, or use meow-openwrt.
 
-**meow-openwrt is the default for new installs.** [meow-openwrt](https://github.com/mrFrok/meow-openwrt) is a mihomo-compatible core in Rust: the same `config.yaml` and REST API, in a package of about 4–8 MB and a few MB of RAM. It has builds for `aarch64_*` (Filogic, Rockchip), ARMv7 — `arm_cortex-a7_neon-vfpv4` (IPQ40xx), `arm_cortex-a15_neon-vfpv4` (IPQ806x), `arm_cortex-a9_vfpv3-d16` (mvebu), `arm_cortex-a9_neon` and `arm_cortex-a9` (BCM53xx, no FPU) — `mipsel_24kc` (MT7621) and `mips_24kc` (ath79). New installs choose `full` there; platforms meow does not build use mihomo, and existing installs keep whichever core they already have unless you choose another.
+**meow-openwrt is the default for new installs.** [meow-openwrt](https://github.com/mrFrok/meow-openwrt) is a mihomo-compatible core in Rust: the same `config.yaml` and REST API, in a package of about 3.5–8 MB and a few MB of RAM. It has builds for `aarch64_*` (Filogic, Rockchip), ARMv7 — `arm_cortex-a7_neon-vfpv4` (IPQ40xx), `arm_cortex-a15_neon-vfpv4` (IPQ806x), `arm_cortex-a9_vfpv3-d16` (mvebu), `arm_cortex-a9_neon` and `arm_cortex-a9` (BCM53xx, no FPU) — `mipsel_24kc` (MT7621) and `mips_24kc` (ath79). New installs choose `lightweight` there when it fits (otherwise the smaller build that fits); platforms meow does not build use mihomo, and existing installs keep whichever core and profile they already have unless you choose another.
 
 | Build | Protocols | Flash (unpacked) |
 |---|---|---|
@@ -80,11 +80,11 @@ A router with 128 MB of RAM *and* little flash cannot run mihomo at all — give
 | `lightweight` | tiny plus Shadowsocks, VMess, AnyTLS, ShadowTLS | ~12 MB |
 | `full` | every protocol meow has | ~18.5 MB |
 
-Nodes of a protocol the chosen build lacks load as unavailable; the rest work. ClashWrt installs meow as the release's OpenWrt package (`.apk` on 25.x, `.ipk` before), checked against GitHub's SHA-256, and links `/usr/bin/mihomo` to `/usr/bin/meow`, so the rest of ClashWrt runs it as it runs mihomo. It always stays on flash, and the Go memory ceiling does not apply to it. Switch either way in **Settings → Storage and memory → Proxy core**, in the setup wizard, or:
+`lightweight` covers all protocols the ClashWrt wizard supports except TUIC (VLESS/Reality, Trojan, Hysteria2, Shadowsocks, VMess) plus all ClashWrt interception modes and dashboards; TUIC is not implemented by meow in any profile, so use mihomo for TUIC nodes. `full` adds features ClashWrt does not require: Snell, VLESS encryption, ECH/restls/JLS/kcptun, DoH HTTP/2, DoQ/DoH HTTP/3, a TLS API, extra inbounds, and the persistent logbook and traffic ledger. Nodes of a protocol the chosen build lacks load as unavailable; the rest work. ClashWrt installs meow as the release's OpenWrt package (`.apk` on 25.x, `.ipk` before), checked against GitHub's SHA-256, and links `/usr/bin/mihomo` to `/usr/bin/meow`, so the rest of ClashWrt runs it as it runs mihomo. It always stays on flash, and the Go memory ceiling does not apply to it. Switch either way in **Settings → Storage and memory → Proxy core**, in the setup wizard, or:
 
 ```sh
-/usr/libexec/clashwrt/updctl.sh core-use meow            # full by default
-/usr/libexec/clashwrt/updctl.sh core-use meow tiny-upx   # or tiny, lightweight
+/usr/libexec/clashwrt/updctl.sh core-use meow            # lightweight by default
+/usr/libexec/clashwrt/updctl.sh core-use meow full       # or tiny-upx, tiny
 /usr/libexec/clashwrt/updctl.sh core-use mihomo          # back; the meow package is removed
 ```
 
@@ -102,7 +102,7 @@ wget -qO- https://raw.githubusercontent.com/mrFrok/clashwrt/main/install.sh | sh
 The installer shows the router's RAM and free flash, then asks how to install: **quickly**, taking every recommended answer, or choosing each of these (Enter takes the recommendation, worked out from those numbers). It speaks Russian when LuCI is set to Russian.
 
 1. **Version** — the latest release (checked against its SHA-256) or the development branch.
-2. **Which core** — meow-openwrt (full by default) or mihomo, and which meow build. Asked in the quick mode too, when both are possible; existing installs keep their current core unless you pick another, and platforms without a meow build get mihomo. On the command line: `... | CORE_TYPE=meow MEOW_PROFILE=tiny sh` (or `tiny-upx`, `lightweight`, `full`; `CORE_TYPE=mihomo` forces mihomo).
+2. **Which core** — meow-openwrt (lightweight by default) or mihomo, and which meow build. Asked in the quick mode too, when both are possible; existing installs keep their current core unless you pick another, and platforms without a meow build get mihomo. On the command line: `... | CORE_TYPE=meow MEOW_PROFILE=tiny sh` (or `tiny-upx`, `lightweight`, `full`; `CORE_TYPE=mihomo` forces mihomo).
 3. **Where to keep the core** — on flash, packed on flash, or only in RAM. Asked in the quick mode too; only what fits is offered, and what is left out says why. To choose it on the command line instead: `wget -qO- https://raw.githubusercontent.com/mrFrok/clashwrt/main/install.sh | CORE_STORE=ram sh` (`flash`, `gz` or `ram`). Not asked for meow, which stays on flash.
 4. **Dashboard** — metacubexd, zashboard, Yacd-meta or none, and where to keep it.
 5. **dnsmasq-full** — lets the bypass set take your config's domains (mihomo only: meow-openwrt fills the set itself, so it is not asked).
@@ -395,7 +395,7 @@ config clashwrt 'config'
 	option core_store 'flash'     # mihomo: flash | gz | ram
 	option ui_store 'flash'
 	option core_type 'meow'       # meow | mihomo; upgrades without it keep mihomo
-	option core_profile 'full'    # full | lightweight | tiny | tiny-upx
+	option core_profile 'lightweight'  # lightweight | full | tiny | tiny-upx
 	option core_mem_limit 'auto'  # auto | off | MB
 	option core_verify '1'
 ```
