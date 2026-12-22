@@ -35,6 +35,14 @@ eq "default probes use Google with Cloudflare fallback" \
 	"https://www.google.com/generate_204 https://cp.cloudflare.com/generate_204" "$DEFAULT_URLS"
 case "$DEFAULT_URLS" in *gstatic*) fail "default probes do not use gstatic" ;; *) pass "default probes do not use gstatic" ;; esac
 
+# probe_wan and probe_proxy try the next default URL after a redirect/failure
+wan_device() { echo eth0; }
+ctl_get() { case "$2" in *google.com*) echo 302 ;; *cloudflare.com*) echo 204 ;; *) echo 000 ;; esac; }
+ctl_urls="$DEFAULT_URLS"
+probe_wan && pass "probe_wan falls back to Cloudflare when Google redirects" || fail "probe_wan falls back to Cloudflare when Google redirects"
+ctl_get() { echo 302; }
+probe_wan && fail "a captive redirect is not a healthy WAN" || pass "a captive redirect is not a healthy WAN"
+
 # ---- tick ----
 FLAG="$CLASHWRT_RUNDIR/autobypass"
 now() { echo "$T_NOW"; }
