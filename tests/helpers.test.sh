@@ -66,4 +66,18 @@ printf '\177ELF\002\001\001' > "$TMP/mihomo-elf"
 is_elf "$TMP/mihomo-script" && fail "a script is not run" || pass "a script is not run"
 is_elf "$TMP/mihomo-elf" && pass "an ELF file is recognised" || fail "an ELF file is recognised"
 
+# updctl.sh: a busybox without od still reads the .gz size with hexdump
+sed -n '/^gz_unpacked_kb() {/,/^}/p' "$L/updctl.sh" > "$TMP/gz.sh"
+mkdir -p "$TMP/hexbin"
+cat > "$TMP/hexbin/hexdump" <<'X'
+#!/bin/sh
+[ "$1" = -v ] && [ "$2" = -e ] || exit 1
+printf '0 0 1 0 '
+X
+chmod +x "$TMP/hexbin/hexdump"
+cw_curl() { printf '\000\000\001\000'; }
+. "$TMP/gz.sh"
+eq "gz_unpacked_kb falls back to hexdump without od" "64" "$(PATH="$TMP/hexbin" gz_unpacked_kb http://example/x.gz 100)"
+eq "gz_unpacked_kb gives nothing when neither decoder exists" "" "$(mkdir -p "$TMP/emptybin"; PATH="$TMP/emptybin" gz_unpacked_kb http://example/x.gz 100)"
+
 finish

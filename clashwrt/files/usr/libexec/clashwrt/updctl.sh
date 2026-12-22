@@ -423,12 +423,24 @@ remote_bytes() {
 
 # Kilobytes the .gz at $1 ($2 bytes long) unpacks to, without downloading it:
 # gzip ends with the unpacked size in four little-endian bytes, and GitHub's
-# asset store serves a byte range, so four bytes tell. Anything but exactly
-# four bytes back (no od, a server that ignores ranges) gives nothing.
+# asset store serves a byte range, so four bytes tell. od is used when
+# present, hexdump otherwise; a minimal busybox may ship only one (or
+# neither, in which case estimate_core_kb decides). Anything but exactly four
+# bytes back gives nothing.
 gz_unpacked_kb() {
-	local b n
+	local b n dec
 	[ -n "$2" ] && [ "$2" -gt 4 ] || return 1
-	b="$(cw_curl -sSL --fail -m 30 -r "$(( $2 - 4 ))-$(( $2 - 1 ))" "$1" 2>/dev/null | od -An -v -tu1 2>/dev/null)" || return 1
+	if command -v od >/dev/null 2>&1; then
+		dec=od
+	elif command -v hexdump >/dev/null 2>&1; then
+		dec=hexdump
+	else
+		return 1
+	fi
+	case "$dec" in
+		od) b="$(cw_curl -sSL --fail -m 30 -r "$(( $2 - 4 ))-$(( $2 - 1 ))" "$1" 2>/dev/null | od -An -v -tu1 2>/dev/null)" || return 1 ;;
+		hexdump) b="$(cw_curl -sSL --fail -m 30 -r "$(( $2 - 4 ))-$(( $2 - 1 ))" "$1" 2>/dev/null | hexdump -v -e '1/1 "%u "' 2>/dev/null)" || return 1 ;;
+	esac
 	# shellcheck disable=SC2086
 	set -- $b
 	[ $# -eq 4 ] || return 1
