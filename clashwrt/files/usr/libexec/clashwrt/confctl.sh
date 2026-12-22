@@ -19,7 +19,8 @@
 #        confctl.sh subfetch <url>   print a subscription, for the wizard to
 #                                    read the node names (countries) from
 
-. /lib/functions.sh
+# shellcheck source=/dev/null
+. "${CLASHWRT_FUNCTIONS:-/lib/functions.sh}"
 # downloads go through the proxy first, as everywhere (net.sh)
 if [ -f "$(dirname "$0")/net.sh" ]; then
 	# shellcheck source=net.sh
@@ -37,6 +38,7 @@ config_get MIHOMO_DIR config mihomo_dir /etc/mihomo
 
 CONF="$MIHOMO_DIR/config.yaml"
 BACKUP_DIR="$MIHOMO_DIR/backups"
+AUTO_MANIFEST="$BACKUP_DIR/.clashwrt-auto"
 
 die() { echo "ERROR: $*" >&2; exit 1; }
 
@@ -111,30 +113,80 @@ clean_validation_error() {
 	' | head -20
 }
 
-# Backups made by hand before this package existed, and by earlier versions of
-# it, sit next to config.yaml rather than in the rotated directory, so nothing
-# ever removes them. Once a new configuration has been installed and accepted,
-# they are strictly older than a verified backup and can go. The pattern is
-# deliberately narrow -- our own naming, in the mihomo directory, never
-# config.yaml itself.
-prune_legacy_backups() {
-	local f n=0 bytes=0
-	for f in "$MIHOMO_DIR"/config.yaml.bak-*; do
-		[ -f "$f" ] || continue
-		bytes=$((bytes + $(wc -c < "$f" 2>/dev/null || echo 0)))
-		rm -f "$f" && n=$((n + 1))
-	done
-	[ "$n" -gt 0 ] && echo "removed $n stray backup(s), $bytes bytes"
-	return 0
+# Backups ClashWrt creates are tracked by name in .clashwrt-auto: rotation only
+# removes names from that manifest, so user-kept backups (including legacy
+# config.yaml.bak-* and config-*.yaml not made here) are never deleted
+# automatically. The sequence is in the name, independent of uptime and the
+# system clock, and is zero-padded so lexical order is creation order across
+# reboots.
+auto_list() {
+	[ -f "$AUTO_MANIFEST" ] || return 0
+	local n x
+	while IFS= read -r n; do
+		case "$n" in
+			config-auto-*.yaml)
+				x="${n#config-auto-}"; x="${x%.yaml}"
+				case "$x" in ''|*[!0-9]*) continue ;; esac
+				printf '%s\n' "$n"
+				;;
+		esac
+	done < "$AUTO_MANIFEST"
 }
 
-rotate_backups() {
-	mkdir -p "$BACKUP_DIR"
-	local n
-	n=$(ls -1 "$BACKUP_DIR" 2>/dev/null | grep -c '^config-')
-	[ "${n:-0}" -le "$MAX_BACKUPS" ] && return 0
-	ls -1 "$BACKUP_DIR" | grep '^config-' | sort | head -n "$((n - MAX_BACKUPS))" \
-		| while read -r old; do rm -f "$BACKUP_DIR/$old"; done
+auto_forget() {
+	[ -f "$AUTO_MANIFEST" ] || return 0
+	grep -Fxv -- "$1" "$AUTO_MANIFEST" > "$AUTO_MANIFEST.tmp" || true
+	if [ -s "$AUTO_MANIFEST.tmp" ]; then
+		mv -f "$AUTO_MANIFEST.tmp" "$AUTO_MANIFEST"
+	else
+		rm -f "$AUTO_MANIFEST.tmp" "$AUTO_MANIFEST"
+	fi
+}
+
+auto_rotate() {
+	local names n old
+	names="$(auto_list)"
+	[ -n "$names" ] || return 0
+	n="$(printf '%s\n' "$names" | grep -c .)"
+	[ "$n" -gt "$MAX_BACKUPS" ] || return 0
+	for old in $(printf '%s\n' "$names" | sort | head -n "$((n - MAX_BACKUPS))"); do
+		rm -f "$BACKUP_DIR/$old"
+	done
+	printf '%s\n' "$names" | sort | tail -n "$MAX_BACKUPS" > "$AUTO_MANIFEST.tmp" &&
+		mv -f "$AUTO_MANIFEST.tmp" "$AUTO_MANIFEST"
+}
+
+make_auto_backup() {
+	local names name num max=0 n
+	mkdir -p "$BACKUP_DIR" || return 1
+	names="$(auto_list)"
+	while IFS= read -r name; do
+		[ -n "$name" ] || continue
+		num="${name#config-auto-}"; num="${num%.yaml}"
+		num="$(printf '%s' "$num" | sed 's/^0*//')"; [ -n "$num" ] || num=0
+		[ "$num" -le "$max" ] || max="$num"
+	done <<EOF
+$names
+EOF
+	n=$((max + 1))
+	while :; do
+		name="$(printf 'config-auto-%09d.yaml' "$n")"
+		[ -e "$BACKUP_DIR/$name" ] || [ -L "$BACKUP_DIR/$name" ] || break
+		n=$((n + 1))
+	done
+	cp "$CONF" "$BACKUP_DIR/.auto.$$" &&
+		mv -f "$BACKUP_DIR/.auto.$$" "$BACKUP_DIR/$name" || {
+			rm -f "$BACKUP_DIR/.auto.$$"
+			return 1
+		}
+	{
+		[ -n "$names" ] && printf '%s\n' "$names"
+		printf '%s\n' "$name"
+	} > "$AUTO_MANIFEST.tmp" && mv -f "$AUTO_MANIFEST.tmp" "$AUTO_MANIFEST" || {
+		rm -f "$AUTO_MANIFEST.tmp" "$BACKUP_DIR/$name"
+		return 1
+	}
+	auto_rotate
 }
 
 do_read() {
@@ -186,14 +238,9 @@ do_apply() {
 	trap 'rm -f "$STAGED"' EXIT
 	validate_file "$STAGED" || die "refusing to install an invalid configuration"
 
-	mkdir -p "$BACKUP_DIR"
+	mkdir -p "$BACKUP_DIR" || die "cannot create $BACKUP_DIR"
 	if [ -f "$CONF" ]; then
-		# uptime, not wall clock: busybox date is fine but uptime keeps the
-		# ordering monotonic even if NTP steps the clock backwards
-		local stamp
-		stamp="$(cut -d. -f1 /proc/uptime)"
-		cp "$CONF" "$BACKUP_DIR/config-$stamp.yaml"
-		rotate_backups
+		make_auto_backup || die "could not back up $CONF; refusing to replace it"
 	fi
 
 	cat "$STAGED" > "$CONF"
@@ -201,9 +248,6 @@ do_apply() {
 	# with the core capturing by itself (auto_redirect), the new file gets
 	# its tun keys before the core reads it
 	/usr/libexec/clashwrt/fw.sh core-sync --no-reload >/dev/null 2>&1
-
-	# only now, with a good config in place and a fresh backup beside it
-	prune_legacy_backups
 
 	# a new config may name new provider directories
 	/usr/libexec/clashwrt/provctl.sh place >/dev/null 2>&1
@@ -277,6 +321,7 @@ do_delete_backup() {
 	local src="$BACKUP_DIR/$name"
 	[ -f "$src" ] && [ ! -L "$src" ] || die "no such backup: $name"
 	rm -f "$src" || die "could not delete $name"
+	auto_forget "$name"
 	echo "deleted $name"
 }
 
@@ -289,6 +334,8 @@ do_rename_backup() {
 	[ -f "$src" ] && [ ! -L "$src" ] || die "no such backup: $old"
 	[ ! -e "$dst" ] && [ ! -L "$dst" ] || die "a backup named $new already exists"
 	mv "$src" "$dst" || die "could not rename $old"
+	# a renamed backup is the user's now: rotation must not remove it
+	auto_forget "$old"
 	echo "renamed $old -> $new"
 }
 
