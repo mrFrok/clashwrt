@@ -22,7 +22,7 @@
 # follows the log.
 #
 # Usage: updctl.sh core-status|core-install [version]|core-store flash|gz|ram
-#        updctl.sh core-use mihomo|meow [tiny|lightweight|full]
+#        updctl.sh core-use mihomo|meow [tiny-upx|tiny|lightweight|full]
 #        updctl.sh core-prepare|cores|prune-cores
 #        updctl.sh self-status|self-update|log
 #
@@ -1207,8 +1207,8 @@ do_core_store() {
 # "<tag> <package>" of the meow installed here
 MEOW_NOTE="$STORE_DIR/meow.note"
 
-# Save the installed meow binary, package database records and note so a
-# failed replacement can restore the working core.
+# Save the installed meow binary, package database records and state, and
+# note so a failed replacement can restore the working core and database.
 backup_meow() {
 	local dir="$1" p f rel
 	mkdir -p "$dir/pkg" || return 1
@@ -1219,6 +1219,11 @@ backup_meow() {
 			rel="${f#"$PKG_ROOT"}"
 			mkdir -p "$dir/pkg${rel%/*}" && cp -f "$f" "$dir/pkg$rel" || return 1
 		done
+	done
+	for f in "$PKG_ROOT/usr/lib/opkg/status" "$PKG_ROOT/lib/apk/db/installed"; do
+		[ -f "$f" ] || continue
+		rel="${f#"$PKG_ROOT"}"
+		mkdir -p "$dir/pkg${rel%/*}" && cp -f "$f" "$dir/pkg$rel" || return 1
 	done
 	[ -f "$MEOW_NOTE" ] && { cp -f "$MEOW_NOTE" "$dir/note" || return 1; }
 	return 0
@@ -1231,7 +1236,8 @@ restore_meow() {
 	chmod 0755 "$MEOW_BIN" || return 1
 	ln -sfn "$MEOW_BIN" "$CORE_BIN" || return 1
 	if [ -d "$dir/pkg" ]; then
-		for f in "$dir/pkg"/usr/lib/opkg/info/* "$dir/pkg"/lib/apk/packages/*; do
+		for f in "$dir/pkg/usr/lib/opkg/status" "$dir/pkg/lib/apk/db/installed" \
+			"$dir/pkg"/usr/lib/opkg/info/* "$dir/pkg"/lib/apk/packages/*; do
 			[ -f "$f" ] || continue
 			rel="${f#"$dir/pkg"}"
 			dest="$PKG_ROOT$rel"
@@ -1412,9 +1418,14 @@ meow_installed() {
 
 # What $1 kB of meow takes on a compressing flash. A Rust binary packs worse
 # than Go's: JFFS2 keeps meow-tiny in about half of itself, UBIFS in two
-# thirds, so three quarters.
+# thirds, so three quarters. tiny-upx is already compressed and takes its full
+# size.
 meow_disk_kb() {
 	if flash_compresses; then echo $(( $1 * 3 / 4 )); else echo "$1"; fi
+}
+
+meow_profile_disk_kb() {
+	case "$1" in tiny-upx) echo "$2" ;; *) meow_disk_kb "$2" ;; esac
 }
 
 # Downloads $1 to $2, through the proxy first and directly second, and checks
@@ -1476,7 +1487,7 @@ stop_core() {
 do_meow_install() {
 	local want="$1"
 	local arch kind profile pkg tag asset url sha work tmp f kb need have spare running=0 stopped=0 p rel ok rc got
-	local old_meow=0 old_mihomo="" restored=0
+	local old_meow=0 old_mihomo="" restored=0 old_profile=""
 
 	arch="$(meow_arch)" || die "meow-openwrt has no build for this router ($(sed -n "s/^DISTRIB_ARCH='\\(.*\\)'\$/\\1/p" /etc/openwrt_release 2>/dev/null | head -n1)); it is built for aarch64, ARMv7 (Cortex-A7, A9, A15), mipsel_24kc and mips_24kc. Keep mihomo: $0 core-use mihomo"
 	kind="$(pkg_kind)" || die "neither apk nor opkg found"
@@ -1524,10 +1535,11 @@ do_meow_install() {
 	# replaces, a mihomo on flash, its packed copy and spare cores. Nothing
 	# is touched when even that is not enough.
 	kb="$(pkg_unpacked_kb "$f")"
-	need=$(( $(meow_disk_kb "$kb") + 1024 ))
+	need=$(( $(meow_profile_disk_kb "$profile" "$kb") + 1024 ))
 	have="$(usable_kb "$BIN_DIR")"
 	spare=0
-	meow_pkgs_present && spare=$(( spare + $(meow_disk_kb "$(size_kb "$MEOW_BIN")") ))
+	old_profile="$(meow_live_profile)"
+	meow_pkgs_present && spare=$(( spare + $(meow_profile_disk_kb "$old_profile" "$(size_kb "$MEOW_BIN")") ))
 	[ -f "$CORE_BIN" ] && [ ! -L "$CORE_BIN" ] && spare=$(( spare + $(disk_kb "$(size_kb "$CORE_BIN")") ))
 	spare=$(( spare + $(size_kb "$STORE_GZ") + $(disk_kb "$(spare_cores_kb)") ))
 	if [ $(( have + spare )) -lt "$need" ]; then
@@ -1652,9 +1664,9 @@ do_core_use() {
 		meow)
 			case "${2:-}" in ""|tiny-upx|tiny|lightweight|full) ;; *) die "a meow-openwrt profile is tiny-upx, tiny, lightweight or full" ;; esac
 			CORE_TYPE=meow
-			[ -n "${2:-}" ] && MEOW_PROFILE="$2"
+			MEOW_PROFILE="${2:-full}"
 			;;
-		*) die "usage: $0 core-use mihomo|meow [tiny|lightweight|full]" ;;
+		*) die "usage: $0 core-use mihomo|meow [tiny-upx|tiny|lightweight|full]" ;;
 	esac
 	do_core_install ""
 }

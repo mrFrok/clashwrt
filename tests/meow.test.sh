@@ -54,18 +54,27 @@ case "$u" in
 *) exit 22 ;;
 esac
 X
-# opkg: installs the package's binary and its control, as the real one would
+# opkg: installs the package's binary and its control, as the real one would,
+# and keeps a status file the rollback has to restore too
 cat > "$TMP/bin/opkg" <<'X'
 #!/bin/sh
+STATUS="$CLASHWRT_PKG_ROOT/usr/lib/opkg/status"
 case "$1" in
 install)
 	f="$3"; n="${f##*/}"; n="${n%%_*}"
 	tar -xzOf "$f" ./data.tar.gz | tar -xzOf - ./usr/bin/meow > "$CLASHWRT_BIN_DIR/meow" || exit 1
 	chmod +x "$CLASHWRT_BIN_DIR/meow"
 	tar -xzOf "$f" ./control.tar.gz | tar -xzOf - ./control > "$CLASHWRT_PKG_ROOT/usr/lib/opkg/info/$n.control"
+	if [ -f "$STATUS" ]; then grep -vx "Package: $n" "$STATUS" > "$STATUS.tmp" || true; else : > "$STATUS.tmp"; fi
+	printf 'Package: %s\n' "$n" >> "$STATUS.tmp"
+	mv "$STATUS.tmp" "$STATUS"
 	echo "$n" >> "$SRV/opkg.log" ;;
 remove)
 	rm -f "$CLASHWRT_PKG_ROOT/usr/lib/opkg/info/$2.control" "$CLASHWRT_BIN_DIR/meow"
+	if [ -f "$STATUS" ]; then
+		grep -vx "Package: $2" "$STATUS" > "$STATUS.tmp" || true
+		mv "$STATUS.tmp" "$STATUS"
+	fi
 	echo "-$2" >> "$SRV/opkg.log" ;;
 esac
 X
@@ -159,6 +168,8 @@ case "$out" in *"the old core is back"*) pass "and says the old core is back" ;;
 eq "the old binary is back" "$old_hash" "$(sha256sum "$TMP/core/meow" 2>/dev/null | awk '{ print $1 }')"
 [ -f "$TMP/pkg/usr/lib/opkg/info/meow-full.control" ] && [ ! -f "$TMP/pkg/usr/lib/opkg/info/meow-tiny.control" ] &&
 	pass "the old package record is back" || fail "the old package record is back"
+grep -qx 'Package: meow-full' "$TMP/pkg/usr/lib/opkg/status" && ! grep -qx 'Package: meow-tiny' "$TMP/pkg/usr/lib/opkg/status" &&
+	pass "and the package database is back" || fail "and the package database is back ($(cat "$TMP/pkg/usr/lib/opkg/status" 2>/dev/null))"
 eq "and the core still reports its profile" full "$(st profile)"
 eq "and the note is unchanged" "owrt-v0.29.0-1 meow-full" "$(cat "$TMP/store/meow.note")"
 mv "$TMP/bin/opkg.real" "$TMP/bin/opkg"
@@ -205,6 +216,14 @@ eq "auto_redirect, which mihomo cannot do, goes back to the test's mode" tproxy 
 
 # a failed switch from mihomo to meow restores mihomo even when its flash
 # copy had to be removed first to make room
+# tiny-upx is already compressed: on a compressing flash it needs its full
+# size, not the 3/4 discount of the other Rust profiles
+mv "$TMP/core/mihomo" "$TMP/mihomo.keep"
+CLASHWRT_FLASH_COMPRESSES=1 DF_FREE=1110 out="$(upd core-use meow tiny-upx)"; rc=$?
+[ "$rc" -ne 0 ] && case "$out" in *"not enough room"*) true ;; *) false ;; esac &&
+	pass "tiny-upx needs its full flash size on compressing flash" || fail "tiny-upx needs its full flash size on compressing flash ($out)"
+mv "$TMP/mihomo.keep" "$TMP/core/mihomo"
+
 mihomo_hash="$(sha256sum "$TMP/core/mihomo" | awk '{ print $1 }')"
 mv "$TMP/bin/opkg" "$TMP/bin/opkg.real"
 cat > "$TMP/bin/opkg" <<'X'
@@ -222,7 +241,9 @@ eq "mihomo's binary is back" "$mihomo_hash" "$(sha256sum "$TMP/core/mihomo" 2>/d
 eq "core_type is still mihomo" mihomo "$(uci get clashwrt.config.core_type)"
 mv "$TMP/bin/opkg.real" "$TMP/bin/opkg"
 
-# core-use meow with no profile defaults to full
+# core-use meow with no profile defaults to full, even when another profile
+# was recorded before
+uci set clashwrt.config.core_profile=lightweight
 out="$(upd core-use meow)"
 eq "meow's default profile is full" full "$(uci get clashwrt.config.core_profile)"
 finish
