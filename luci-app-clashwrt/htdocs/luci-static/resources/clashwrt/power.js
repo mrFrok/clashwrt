@@ -158,10 +158,21 @@ function firstRun(cfgText) {
 function apiSecret(cfg) {
 	var m = String(cfg || '').match(/^secret:[ \t]*(.*)$/m);
 	if (!m) return '';
-	var v = m[1].replace(/[ \t]+#.*$/, '').trim();
-	if (v.length > 1 && (v.charAt(0) === '"' || v.charAt(0) === "'") && v.charAt(v.length - 1) === v.charAt(0))
-		v = v.slice(1, -1);
-	return v;
+	var v = m[1].trim();
+	var q = v.charAt(0);
+	if (q === '"' || q === "'") {
+		var out = '', i = 1;
+		while (i < v.length) {
+			var ch = v.charAt(i);
+			if (ch === q) {
+				if (q === "'" && v.charAt(i + 1) === "'") { out += "'"; i += 2; continue; }
+				return out;
+			}
+			if (q === '"' && ch === '\\' && i + 1 < v.length) { out += v.charAt(i + 1); i += 2; continue; }
+			out += ch; i++;
+		}
+	}
+	return v.replace(/[ \t]+#.*$/, '').trim();
 }
 
 /* What Proxy is using right now, from the mihomo API objects met while

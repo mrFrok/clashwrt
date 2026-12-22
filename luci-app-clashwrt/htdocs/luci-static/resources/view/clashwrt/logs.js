@@ -5,6 +5,7 @@
 'require uci';
 'require dom';
 'require poll';
+'require clashwrt.power as power';
 
 var LOGCTL = '/usr/libexec/clashwrt/logctl.sh';
 var CONFCTL = '/usr/libexec/clashwrt/confctl.sh';
@@ -37,14 +38,13 @@ return view.extend({
 		var conf = (data[1] && data[1].stdout) || '';
 		var apiPort = uci.get('clashwrt', 'config', 'api_port') || '9090';
 
-		var secret = '';
-		var m = conf.match(/^secret:\s*(.*)$/m);
-		if (m) secret = m[1].trim().replace(/^['"]|['"]$/g, '');
+		var secret = power.apiSecret(conf);
 
 		var lines = [];
 		var paused = false;
 		var reader = null;
 		var abort = null;
+		var streamSeq = 0;
 		var source = 'mihomo';
 
 		var pre = E('pre', {
@@ -86,6 +86,7 @@ return view.extend({
 		/* ---- live stream from mihomo ---- */
 
 		function stopStream() {
+			streamSeq++;
 			if (abort) { try { abort.abort(); } catch (e) {} }
 			abort = null;
 			reader = null;
@@ -93,6 +94,7 @@ return view.extend({
 
 		function startStream(level) {
 			stopStream();
+			var seq = streamSeq;
 			var url = apiBase(apiPort) + '/logs?level=' + encodeURIComponent(level);
 			var opts = {};
 			if (window.AbortController) {
@@ -104,17 +106,19 @@ return view.extend({
 			push('--- ' + _('connecting to %s').format(url) + ' ---');
 
 			fetch(url, opts).then(function (res) {
+				if (seq !== streamSeq) return;
 				if (!res.ok) throw new Error('HTTP ' + res.status);
 				if (!res.body || !res.body.getReader)
 					throw new Error(_('this browser cannot read a streaming response'));
 
-				reader = res.body.getReader();
+				var rdr = res.body.getReader();
+				reader = rdr;
 				var dec = new TextDecoder();
 				var buf = '';
 
 				function pump() {
-					return reader.read().then(function (r) {
-						if (r.done) { push('--- ' + _('stream ended') + ' ---'); return; }
+					return rdr.read().then(function (r) {
+						if (r.done) { if (reader === rdr) reader = null; push('--- ' + _('stream ended') + ' ---'); return; }
 						buf += dec.decode(r.value, { stream: true });
 						var parts = buf.split('\n');
 						buf = parts.pop();
@@ -134,6 +138,8 @@ return view.extend({
 				}
 				return pump();
 			}).catch(function (e) {
+				if (seq !== streamSeq) return;
+				reader = null;
 				if (e && e.name === 'AbortError') return;
 				push('--- ' + _('stream error: %s').format(String(e.message || e)) + ' ---');
 				push(_('If mihomo is running, check that its API is reachable at %s.').format(apiBase(apiPort)));
@@ -228,7 +234,10 @@ return view.extend({
 			'click': function (ev) {
 				paused = !paused;
 				dom.content(ev.target, paused ? _('Resume') : _('Pause'));
-				if (!paused) repaint();
+				if (!paused) {
+					repaint();
+					if (source === 'mihomo' && !reader) startStream(levelSel.value);
+				}
 			}
 		}, _('Pause'));
 

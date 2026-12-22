@@ -5,6 +5,7 @@
 'require uci';
 'require ui';
 'require dom';
+'require clashwrt.power as power';
 
 var UICTL = '/usr/libexec/clashwrt/uictl.sh';
 
@@ -15,22 +16,12 @@ function say(node, ok, text) {
 	}, [ text || (ok ? '' : _('No output.')) ]));
 }
 
-/* fs.exec rejects with an Error when the command fails or is not permitted,
- * and resolves with {code, stdout, stderr} otherwise. Both carry something
- * worth showing, so normalise them into one string rather than swallowing
- * the difference. */
-function describe(e) {
-	if (!e) return '';
-	if (e.stdout || e.stderr) return (e.stdout || '') + (e.stderr || '');
-	return String(e.message || e);
-}
-
 return baseclass.extend({
 	load: function () {
 		return Promise.all([
 			uci.load('clashwrt'),
-			fs.exec(UICTL, ['list']).catch(function (e) { return { stdout: '', error: e }; }),
-			fs.exec(UICTL, ['current']).catch(function (e) { return { stdout: '', error: e }; })
+			fs.exec(UICTL, ['list']).catch(function () { return { stdout: '' }; }),
+			fs.exec(UICTL, ['current']).catch(function () { return { stdout: '' }; })
 		]);
 	},
 
@@ -63,6 +54,11 @@ return baseclass.extend({
 			btn.disabled = true;
 			dom.content(out, E('em', {}, busyText));
 			fs.exec(UICTL, args).then(function (res) {
+				if (res.code !== 0) {
+					say(out, false, (res.stdout || '') + (res.stderr || ''));
+					btn.disabled = false;
+					return;
+				}
 				dom.content(out, E('div', {
 					'class': 'alert-message success',
 					'style': 'white-space:pre-wrap;margin:8px 0 0 0'
@@ -79,7 +75,7 @@ return baseclass.extend({
 					dom.content(cur, [ (r.stdout || '').trim() || '—' ]);
 				});
 			}).catch(function (e) {
-				say(out, false, describe(e));
+				say(out, false, power.describe(e));
 				btn.disabled = false;
 			});
 		}
@@ -112,10 +108,11 @@ return baseclass.extend({
 				b.disabled = true;
 				dom.content(out, E('em', {}, _('Restarting mihomo…')));
 				fs.exec('/etc/init.d/mihomo', ['restart']).then(function (res) {
-					say(out, true, (res.stdout || '') + (res.stderr || '') || _('mihomo restarted.'));
+					var text = (res.stdout || '') + (res.stderr || '');
+					say(out, res.code === 0, text || (res.code === 0 ? _('mihomo restarted.') : _('No output.')));
 					b.disabled = false;
 				}).catch(function (e) {
-					say(out, false, describe(e));
+					say(out, false, power.describe(e));
 					b.disabled = false;
 				});
 			}

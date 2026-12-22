@@ -64,6 +64,7 @@ var uci = {
 var dom = { content: function (n, k) { n.children = []; if (n.tagName === 'select') { n.options = []; n.value = ''; } n.append(k); } };
 var gen = L.gen();
 var power = { set: function () { return Promise.resolve({ ok: true }); } };
+var modals = [];
 var view = L.load('view/clashwrt/setup-wizard.js', {
 	view: { extend: function (o) { return o; } },
 	fs: {
@@ -74,7 +75,7 @@ var view = L.load('view/clashwrt/setup-wizard.js', {
 		},
 		write: function (path, text) { written = text; return Promise.resolve(); }
 	},
-	ui: { showModal: function () {}, hideModal: function () {} },
+	ui: { showModal: function (title) { modals.push(title); }, hideModal: function () {} },
 	uci: uci, dom: dom, gen: gen, power: power,
 	_: function (s) { return s; }
 });
@@ -110,6 +111,13 @@ var click = function (b) { b.listeners.click.forEach(function (f) { f({ preventD
 t('three steps, the first shown', function () {
 	assert.strictEqual(steps.length, 3);
 	assert.deepStrictEqual(shown(), [ '1' ]);
+});
+
+t('Apply without switching on refuses an empty node list', function () {
+	var before = modals.length;
+	click(btn('Apply without switching on')[0]);
+	assert.strictEqual(modals.length, before, 'no replace dialog without nodes');
+	assert.strictEqual(written, '', 'nothing written');
 });
 
 t('Next refuses without nodes and says so at the field', function () {

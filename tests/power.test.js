@@ -73,6 +73,13 @@ t('apiSecret reads the top-level secret, quoted or not', function () {
 	assert.strictEqual(power.apiSecret(''), '');
 });
 
+t('apiSecret keeps # and spaces inside quoted secrets', function () {
+	assert.strictEqual(power.apiSecret("secret: 'a # b'\n"), 'a # b');
+	assert.strictEqual(power.apiSecret('secret: "a # b" # note\n'), 'a # b');
+	assert.strictEqual(power.apiSecret("secret: 'it''s'\n"), "it's");
+	assert.strictEqual(power.apiSecret('secret: abc # note\n'), 'abc');
+});
+
 t('nodeLine follows Proxy -> Auto -> node and takes the node delay', function () {
 	var n = power.nodeLine([
 		{ name: 'Proxy', type: 'Selector', now: 'Auto' },

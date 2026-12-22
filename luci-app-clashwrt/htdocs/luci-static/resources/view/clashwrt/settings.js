@@ -10,17 +10,6 @@
 'require clashwrt.generator as gen';
 'require clashwrt.power as power';
 
-var UI_VERSION = '1.9.7';
-
-
-/* fs.exec rejects with an Error when the command fails or is not permitted,
- * and resolves with {code, stdout, stderr} otherwise. */
-function describe(e) {
-	if (!e) return '';
-	if (e.stdout || e.stderr) return (e.stdout || '') + (e.stderr || '');
-	return String(e.message || e);
-}
-
 /* The Flag below only takes effect through Save & Apply at the bottom of the
  * page, which is easy to miss. This button commits just this one option;
  * uci.apply() fires the procd reload trigger, which is the only reload. */
@@ -47,7 +36,7 @@ function buildWatchdogToggle(map, flag) {
 					[ on ? _('The watchdog is on.') : _('The watchdog is off.') ]));
 			}).catch(function (e) {
 				dom.content(out, E('div', { 'class': 'alert-message warning',
-					'style': 'white-space:pre-wrap' }, [ _('Could not change the watchdog: %s').format(describe(e)) ]));
+					'style': 'white-space:pre-wrap' }, [ _('Could not change the watchdog: %s').format(power.describe(e)) ]));
 			}).finally(function () {
 				busy = false;
 				btn.disabled = false;
@@ -123,7 +112,7 @@ function setStatusView(text) {
 											'style': 'white-space:pre-wrap'
 										}, [ ((r.stdout || '') + (r.stderr || '')).trim() ]));
 									}).catch(function (e) {
-										dom.content(out, E('div', { 'class': 'alert-message warning' }, [ describe(e) ]));
+										dom.content(out, E('div', { 'class': 'alert-message warning' }, [ power.describe(e) ]));
 									}).finally(function () { b.disabled = false; });
 								}
 							}, [ _('Install') ])
@@ -190,7 +179,7 @@ function buildStorage() {
 					'class': r.code === 0 ? 'alert-message success' : 'alert-message warning',
 					'style': 'white-space:pre-wrap' }, [ (r.stdout || '') + (r.stderr || '') ]));
 			}).catch(function (e) {
-				dom.content(out, E('div', { 'class': 'alert-message warning', 'style': 'white-space:pre-wrap' }, [ describe(e) ]));
+				dom.content(out, E('div', { 'class': 'alert-message warning', 'style': 'white-space:pre-wrap' }, [ power.describe(e) ]));
 			}).finally(function () { busy = false; btn.disabled = false; refresh(); });
 		} }, _('Apply'));
 		function refresh() {
@@ -236,7 +225,7 @@ function buildStorage() {
 					'class': r.code === 0 ? 'alert-message success' : 'alert-message warning',
 					'style': 'white-space:pre-wrap' }, [ (r.stdout || '') + (r.stderr || '') ]));
 			}).catch(function (e) {
-				dom.content(out, E('div', { 'class': 'alert-message warning', 'style': 'white-space:pre-wrap' }, [ describe(e) ]));
+				dom.content(out, E('div', { 'class': 'alert-message warning', 'style': 'white-space:pre-wrap' }, [ power.describe(e) ]));
 			}).finally(function () { busy = false; btn.disabled = false; refresh(); });
 		} }, _('Install'));
 		refresh();
@@ -299,7 +288,7 @@ function buildOffload() {
 				dom.content(out, '');
 			}).catch(function (e) {
 				dom.content(out, E('div', { 'class': 'alert-message warning', 'style': 'white-space:pre-wrap' },
-					[ _('Could not change flow offloading: %s').format(describe(e)) ]));
+					[ _('Could not change flow offloading: %s').format(power.describe(e)) ]));
 			}).finally(function () { btn.disabled = false; });
 		}
 	}, _('Apply'));

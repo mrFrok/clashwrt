@@ -15,14 +15,13 @@ var CONFCTL = '/usr/libexec/clashwrt/confctl.sh';
 var FW = '/usr/libexec/clashwrt/fw.sh';
 var STEPS = 3;
 
-var DEFAULT_UDP_FILTER = '(?i)(hysteria|hy2|tuic)';
 var SITE_CHIP_CAP = 50;
 
 function say(node, ok, text) {
 	dom.content(node, E('div', {
 		'class': ok ? 'alert-message success' : 'alert-message warning',
 		'style': 'white-space:pre-wrap;margin:8px 0 0 0'
-	}, [ text ]));
+	}, [ text || (ok ? '' : _('No output.')) ]));
 }
 
 function label(t, hint) {
@@ -94,7 +93,7 @@ return view.extend({
 				aiGroup: g('ai_group', '1') === '1',
 				aiCountry: g('ai_country', ''),
 				yandexDns: g('yandex_dns', '1') === '1',
-				udpFilter: g('udp_filter', DEFAULT_UDP_FILTER),
+				udpFilter: g('udp_filter', gen.DEFAULT_UDP_FILTER),
 				tcpFilter: g('tcp_filter', ''),
 				extraDomains: extra.length ? extra : cfg.extraDomains,
 				extraGroup: extra.length ? g('extra_group', 'Proxy') : cfg.extraGroup
@@ -108,7 +107,7 @@ return view.extend({
 			source: 'none',
 			subs: '', links: '', dnsPreset: gen.DEFAULT_DNS, dnsCustom: '', fakeIp: false, tunStack: 'system',
 			routing: 'direct_except_list', ruleSets: [], udpSplit: false, autoBest: true, aiGroup: true, aiCountry: '',
-			yandexDns: true, udpFilter: DEFAULT_UDP_FILTER, tcpFilter: '',
+			yandexDns: true, udpFilter: gen.DEFAULT_UDP_FILTER, tcpFilter: '',
 			extraDomains: [], extraGroup: 'Proxy'
 		};
 	},
@@ -145,7 +144,7 @@ return view.extend({
 			/* on unless a config of ours says it was turned off: one written
 			 * elsewhere, or before the format number, gets it as new ones do */
 			yandexDns: cfg.generatedByUs && cfg.genFormat ? cfg.yandexDns : true,
-			udpFilter: cfg.udpFilter || DEFAULT_UDP_FILTER,
+			udpFilter: cfg.udpFilter || gen.DEFAULT_UDP_FILTER,
 			tcpFilter: cfg.tcpFilter,
 			extraDomains: cfg.extraDomains,
 			extraGroup: cfg.extraGroup
@@ -647,6 +646,10 @@ return view.extend({
 					return;
 				}
 				if (!groupOk(ans)) return;
+				if (!hasNodes(ans)) {
+					say(out, false, _('Add a subscription URL or at least one working node link first.'));
+					return;
+				}
 				var text = preview.value || gen.generate(buildOptions(ans));
 				ui.showModal(_('Replace configuration'), [
 					E('p', {}, _('This replaces mihomo\'s config.yaml. The current one is backed up first, and nothing is installed unless mihomo accepts the new file.')),
@@ -662,7 +665,7 @@ return view.extend({
 								saveAnswers(ans)
 									.then(function () { return fs.write(STAGING, text); })
 									.then(function () { return fs.exec(CONFCTL, ['apply']); })
-									.then(function (res) { say(out, true, (res.stdout || '') + (res.stderr || '')); })
+									.then(function (res) { say(out, res.code === 0, (res.stdout || '') + (res.stderr || '')); })
 									.catch(function (e) { say(out, false, (e.stdout || '') + (e.stderr || '') || String(e)); })
 									.finally(function () { b.disabled = false; });
 							}

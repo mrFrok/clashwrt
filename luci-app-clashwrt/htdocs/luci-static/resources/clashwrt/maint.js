@@ -11,6 +11,7 @@
 'require uci';
 'require dom';
 'require clashwrt.generator as gen';
+'require clashwrt.power as power';
 'require clashwrt.dashui as dashui';
 
 var UI_VERSION = '1.9.7';
@@ -28,27 +29,7 @@ var refreshers = [];
  * reuses these answers instead of asking GitHub a second time */
 var onUpdate = function () {};
 
-function parseStatus(text) {
-	var out = {};
-	(text || '').split('\n').forEach(function (line) {
-		var i = line.indexOf(':');
-		if (i < 0) return;
-		out[line.slice(0, i).trim()] = line.slice(i + 1).trim();
-	});
-	return out;
-}
-
 var UPDCTL = '/usr/libexec/clashwrt/updctl.sh';
-
-/* fs.exec rejects with an Error when the command fails or is not permitted,
- * and resolves with {code, stdout, stderr} otherwise. Both carry something
- * worth showing, so normalise them into one string rather than swallowing
- * the difference. */
-function describe(e) {
-	if (!e) return '';
-	if (e.stdout || e.stderr) return (e.stdout || '') + (e.stderr || '');
-	return String(e.message || e);
-}
 
 function pill(bg, fg, label) {
 	return E('span', {
@@ -116,7 +97,7 @@ function watchdogPill(st) {
 }
 
 function renderStatus(text) {
-	var st = parseStatus(text);
+	var st = power.parseStatus(text);
 	if (!Object.keys(st).length)
 		return E('em', {}, _('Status unavailable.'));
 
@@ -232,7 +213,7 @@ function buildStatus(statusText) {
 			fs.exec('/etc/init.d/mihomo', ['restart']).then(function (res) {
 				report(true, (res.stdout || '') + (res.stderr || '') || _('mihomo restarted.'));
 			}).catch(function (e) {
-				report(false, describe(e));
+				report(false, power.describe(e));
 			}).finally(function () {
 				b.disabled = false;
 				refreshStatus();
@@ -314,7 +295,7 @@ function buildUpdates() {
 
 	function loadCore() {
 		return fs.exec(UPDCTL, ['core-status']).then(function (res) {
-			var st = parseStatus(res.stdout || '');
+			var st = power.parseStatus(res.stdout || '');
 			dom.content(coreVer, [
 				/* the core may be meow-openwrt (Settings -> Storage) */
 				st['core'] === 'meow' ? 'meow-openwrt ' + (st['profile'] || '') + ' ' : '',
@@ -330,13 +311,13 @@ function buildUpdates() {
 		}).catch(function (e) {
 			dom.content(coreVer, _('unavailable'));
 			dom.content(coreState, updatePill('unknown'));
-			report(false, describe(e));
+			report(false, power.describe(e));
 		});
 	}
 
 	function loadSelf() {
 		return fs.exec(UPDCTL, ['self-status']).then(function (res) {
-			var st = parseStatus(res.stdout || '');
+			var st = power.parseStatus(res.stdout || '');
 			var have = shortId(st['installed']);
 			var want = shortId(st['latest']);
 			dom.content(selfVer, [
@@ -352,7 +333,7 @@ function buildUpdates() {
 		}).catch(function (e) {
 			dom.content(selfVer, _('unavailable'));
 			dom.content(selfState, updatePill('unknown'));
-			report(false, describe(e));
+			report(false, power.describe(e));
 		});
 	}
 
@@ -364,7 +345,7 @@ function buildUpdates() {
 			 * resolves just like a success does */
 			report(res.code === 0, (res.stdout || '') + (res.stderr || ''));
 		}).catch(function (e) {
-			report(false, describe(e));
+			report(false, power.describe(e));
 		}).finally(function () {
 			b.disabled = false;
 			loadCore();
@@ -434,7 +415,7 @@ function buildUpdates() {
 			else
 				b.disabled = false;
 		}).catch(function (e) {
-			report(false, describe(e));
+			report(false, power.describe(e));
 			b.disabled = false;
 		});
 	}
@@ -478,7 +459,7 @@ function buildSplit() {
 	var btn = E('button', { 'class': 'cbi-button cbi-button-action', 'disabled': 'disabled' },
 		_('Enable protocol split'));
 
-	var udpFilter = uci.get('clashwrt', 'wizard', 'udp_filter') || '(?i)(hysteria|hy2|tuic)';
+	var udpFilter = uci.get('clashwrt', 'wizard', 'udp_filter') || gen.DEFAULT_UDP_FILTER;
 	var on = false;
 
 	function paint() {
@@ -573,7 +554,7 @@ function buildBackup() {
 				document.body.removeChild(a);
 				dom.content(out, '');
 			}).catch(function (e) {
-				report(false, describe(e));
+				report(false, power.describe(e));
 			}).finally(function () { b.disabled = false; });
 		}
 	}, _('Download settings'));
@@ -592,7 +573,7 @@ function buildBackup() {
 						fs.exec(CONFCTL, ['import']).then(function (r) {
 							report(r.code === 0, ((r.stdout || '') + (r.stderr || '')).trim());
 						}).catch(function (e) {
-							report(false, describe(e));
+							report(false, power.describe(e));
 						}).finally(function () { b.disabled = false; });
 					});
 			}).catch(function () { /* the upload dialog was closed */ });
