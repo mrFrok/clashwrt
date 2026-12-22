@@ -8,10 +8,12 @@ INSTALL="$T/../install.sh"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 
+sed -n '/^meow_package_profile() {/,/^}/p' "$INSTALL" > "$TMP/meow_package_profile.sh"
 sed -n '/^select_core() {/,/^}/p' "$INSTALL" > "$TMP/select_core.sh"
 sed -n -e 's/^\(CORE_MIN_KB\|CORE_EST_KB\|CORE_GZ_KB\|MEOW_[A-Z_]*_KB\)=\([0-9][0-9]*\).*/\1=\2/p' \
 	"$INSTALL" > "$TMP/constants.sh"
 . "$TMP/constants.sh"
+. "$TMP/meow_package_profile.sh"
 . "$TMP/select_core.sh"
 
 t() { printf '%s' "$1"; }
@@ -39,6 +41,23 @@ setup; HAVE_CORE=1; CUR_TYPE=meow; CUR_PROFILE=lightweight
 select_core
 eq "existing meow install stays on meow" "meow" "$CORE_TYPE"
 eq "existing meow keeps its profile" "lightweight" "$MEOW_PROFILE"
+
+mkdir -p "$TMP/pkgroot/usr/lib/opkg/info" "$TMP/pkgroot/lib/apk/packages"
+: > "$TMP/pkgroot/usr/lib/opkg/info/meow-full.control"
+setup; HAVE_CORE=1; CUR_TYPE=meow; CUR_PROFILE=""
+CLASHWRT_PKG_ROOT="$TMP/pkgroot"
+select_core
+unset CLASHWRT_PKG_ROOT
+eq "installed full package is kept when core_profile is missing" "meow" "$CORE_TYPE"
+eq "with its installed full profile" "full" "$MEOW_PROFILE"
+
+rm -f "$TMP/pkgroot/usr/lib/opkg/info/meow-full.control"
+: > "$TMP/pkgroot/lib/apk/packages/meow-tiny-upx.list"
+setup; HAVE_CORE=1; CUR_TYPE=meow; CUR_PROFILE=""
+CLASHWRT_PKG_ROOT="$TMP/pkgroot"
+select_core
+unset CLASHWRT_PKG_ROOT
+eq "installed apk package profile is resolved" "tiny-upx" "$MEOW_PROFILE"
 
 setup; WANT_TYPE=mihomo; select_core
 eq "explicit CORE_TYPE=mihomo is kept" "mihomo" "$CORE_TYPE"

@@ -193,6 +193,12 @@ out="$(upd core-install)"
 grep -q '/owrt-v0.29.0-1/meow-full_0.29.0-1_aarch64_cortex-a53.ipk$' "$TMP/srv/urls" &&
 	pass "core-install keeps an existing full profile" || fail "core-install keeps an existing full profile ($(cat "$TMP/srv/urls"))"
 eq "and records full" full "$(uci get clashwrt.config.core_profile)"
+# UCI lost core_profile: the installed package keeps full, not lightweight
+uci set clashwrt.config.core_profile=''
+out="$(upd core-install)"
+eq "missing core_profile keeps the installed full package" full "$(uci get clashwrt.config.core_profile)"
+[ -f "$TMP/pkg/usr/lib/opkg/info/meow-full.control" ] && [ ! -f "$TMP/pkg/usr/lib/opkg/info/meow.control" ] &&
+	pass "and does not replace it with lightweight" || fail "and does not replace it with lightweight ($out)"
 
 # an .apk is named the apk way (this release lists none, so it stops there)
 out="$(CLASHWRT_PKG=apk upd core-use meow tiny)"

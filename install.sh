@@ -265,6 +265,21 @@ CUR_TYPE=mihomo
 [ "$(readlink /usr/bin/mihomo 2>/dev/null)" = /usr/bin/meow ] && CUR_TYPE=meow
 CUR_PROFILE="$(uci -q get clashwrt.config.core_profile 2>/dev/null)" || CUR_PROFILE=""
 case "$CUR_PROFILE" in tiny-upx|tiny|lightweight|full) ;; *) CUR_PROFILE="" ;; esac
+
+# Which meow profile is installed, from the package database; used when UCI
+# lost core_profile so an installed full/tiny build is not replaced by the
+# new lightweight default. CLASHWRT_PKG_ROOT is only for tests.
+meow_package_profile() {
+	local root="${CLASHWRT_PKG_ROOT:-}" p
+	for p in meow-tiny-upx:tiny-upx meow-tiny:tiny meow:lightweight meow-full:full; do
+		if [ -f "$root/usr/lib/opkg/info/${p%%:*}.control" ] ||
+			[ -f "$root/lib/apk/packages/${p%%:*}.list" ]; then
+			echo "${p#*:}"
+			return 0
+		fi
+	done
+	return 1
+}
 CUR_CHANNEL=release
 grep -q '^repo=.*/archive/refs/heads/' /usr/libexec/clashwrt/.install-info 2>/dev/null && CUR_CHANNEL=main
 HAVE_CORE=0; command -v mihomo >/dev/null 2>&1 && HAVE_CORE=1
@@ -295,6 +310,9 @@ select_core() {
 	CORE_TYPE="$CUR_TYPE"
 	MEOW_PROFILE=""
 	[ "$SKIP_CORE" != 1 ] || return 0
+	if [ "$CUR_TYPE" = meow ] && [ -z "$CUR_PROFILE" ]; then
+		CUR_PROFILE="$(meow_package_profile 2>/dev/null)" || CUR_PROFILE=""
+	fi
 	# meow needs a build for this arch and room for the smallest package on a
 	# fresh install; an installed meow already has its room and is replaced in
 	# place, so a nearly full flash must not force a switch to mihomo

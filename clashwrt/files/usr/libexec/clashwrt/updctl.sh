@@ -1193,10 +1193,11 @@ do_core_store() {
 # --------------------------------------------------------------------------
 #
 # meow-openwrt (github.com/mrFrok/meow-openwrt) reads the same config.yaml and
-# answers the same REST API as mihomo, in 9-14 MB instead of 55. Its releases
-# carry OpenWrt packages, one per profile -- meow-tiny, meow, meow-full, which
-# conflict with each other -- and a package is what is installed, so opkg or
-# apk knows the file and can take it away again. The package puts the binary
+# answers the same REST API as mihomo, in 4-18 MB instead of 55. Its releases
+# carry OpenWrt packages, one per profile -- meow-tiny-upx, meow-tiny, meow
+# (lightweight) and meow-full, which conflict with each other -- and a package
+# is what is installed, so opkg or apk knows the file and can take it away
+# again. The package puts the binary
 # at /usr/bin/meow and /usr/bin/mihomo becomes a link to it; started by that
 # name, the process is "mihomo" to pidof as well. A package's file stays on
 # flash: core_store does not apply.
@@ -1282,8 +1283,22 @@ follow_core_mode() {
 }
 
 meow_profile() {
-	case "${MEOW_PROFILE:-$(uci -q get clashwrt.config.core_profile)}" in
-		tiny-upx) echo tiny-upx ;; tiny) echo tiny ;; full) echo full ;; *) echo lightweight ;;
+	local p live
+	if [ -n "${MEOW_PROFILE:-}" ]; then
+		case "$MEOW_PROFILE" in
+			tiny-upx|tiny|lightweight|full) echo "$MEOW_PROFILE" ;;
+			*) echo lightweight ;;
+		esac
+		return 0
+	fi
+	p="$(uci -q get clashwrt.config.core_profile)"
+	case "$p" in
+		tiny-upx|tiny|lightweight|full) echo "$p"; return 0 ;;
+	esac
+	live="$(meow_live_profile)"
+	case "$live" in
+		tiny-upx|tiny|lightweight|full) echo "$live" ;;
+		*) echo lightweight ;;
 	esac
 }
 
