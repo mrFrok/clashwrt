@@ -39,6 +39,8 @@
 
 # shellcheck source=/dev/null
 . "${CLASHWRT_FUNCTIONS:-/lib/functions.sh}"
+# shellcheck source=api.sh
+. "${CLASHWRT_LIBEXEC:-/usr/libexec/clashwrt}/api.sh"
 
 NAME="clashwrt"
 RUNDIR="${CLASHWRT_RUNDIR:-/var/run/clashwrt}"
@@ -137,18 +139,14 @@ detect_group() {
 	echo "$g"
 }
 
-api_secret() {
-	[ -f "$CONF" ] || return 0
-	sed -n 's/^secret:[[:space:]]*\([^#]*\).*/\1/p' "$CONF" | head -n1 | tr -d "\"' \t\r"
-}
-
 # One delay request to mihomo. Prints the HTTP status (000 when nothing
 # answered) and, on a separate first line, the body.
 api_delay() {
-	local g="$1" u="$2" secret
-	secret="$(api_secret)"
+	local g="$1" u="$2" secret base
+	secret="$(api_secret "$CONF")"
+	base="$(api_base_url "$CONF" "$api_port")"
 	curl -s -m "$((TIMEOUT + 3))" ${secret:+-H "Authorization: Bearer $secret"} -w '\n%{http_code}' \
-		"http://127.0.0.1:${api_port}/proxies/$(urlenc "$g")/delay?url=$(urlenc "$u")&timeout=$((TIMEOUT * 1000))&expected=204" 2>/dev/null
+		"$base/proxies/$(urlenc "$g")/delay?url=$(urlenc "$u")&timeout=$((TIMEOUT * 1000))&expected=204" 2>/dev/null
 }
 
 # Sets PROBE_PX (ok|fail|skip), PROBE_DELAY and PROBE_WHY.
@@ -229,13 +227,14 @@ retest_groups_list() {
 # moves off a dead node and a fallback group skips it. Each call is bounded
 # by the probe timeout; mihomo times the nodes of one group in parallel.
 retest_groups() {
-	local tab name url secret
+	local tab name url secret base
 	tab="$(printf '\t')"
-	secret="$(api_secret)"
+	secret="$(api_secret "$CONF")"
+	base="$(api_base_url "$CONF" "$api_port")"
 	retest_groups_list | while IFS="$tab" read -r name url; do
 		[ -n "$name" ] || continue
 		curl -s -o /dev/null -m "$((TIMEOUT + 3))" ${secret:+-H "Authorization: Bearer $secret"} \
-			"http://127.0.0.1:${api_port}/group/$(urlenc "$name")/delay?url=$(urlenc "$url")&timeout=$((TIMEOUT * 1000))" 2>/dev/null
+			"$base/group/$(urlenc "$name")/delay?url=$(urlenc "$url")&timeout=$((TIMEOUT * 1000))" 2>/dev/null
 	done
 	return 0
 }

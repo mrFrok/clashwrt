@@ -14,15 +14,20 @@
 #
 # Usage: filectl.sh list|read <name>|save <name>|delete <name>|dir
 
-. /lib/functions.sh
+# shellcheck source=/dev/null
+. "${CLASHWRT_FUNCTIONS:-/lib/functions.sh}"
+# shellcheck source=api.sh
+. "$(dirname "$0")/api.sh"
 
-STAGING="/tmp/clashwrt-staging"
+STAGING="${CLASHWRT_STAGING:-/tmp/clashwrt-staging}"
 
 config_load clashwrt
 config_get MIHOMO_DIR config mihomo_dir /etc/mihomo
 config_get LIST_SUBDIR config list_subdir lst
+config_get API_PORT config api_port 9090
 
 BASE="$MIHOMO_DIR/$LIST_SUBDIR"
+CONF="$MIHOMO_DIR/config.yaml"
 
 die() { echo "ERROR: $*" >&2; exit 1; }
 
@@ -63,7 +68,7 @@ do_save() {
 	check_name "$1"
 	[ -f "$STAGING" ] && [ ! -L "$STAGING" ] || die "nothing staged at $STAGING"
 	mkdir -p "$BASE"
-	cat "$STAGING" > "$BASE/$1"
+	cat "$STAGING" > "$BASE/$1" || die "could not save $BASE/$1"
 	rm -f "$STAGING"
 	echo "saved $BASE/$1"
 }
@@ -80,10 +85,15 @@ do_delete() {
 do_reload() {
 	# the name goes into a URL path on the local API
 	check_name "$1"
-	config_get API_PORT config api_port 9090
-	curl -s -m 5 -X PUT "http://127.0.0.1:${API_PORT}/providers/rules/${1}" >/dev/null 2>&1 \
-		&& echo "asked mihomo to reload provider ${1}" \
-		|| echo "could not reach mihomo API; restart it to pick the change up"
+	local base secret
+	base="$(api_base_url "$CONF" "$API_PORT")"
+	secret="$(api_secret "$CONF")"
+	if curl -s -f -m 5 -X PUT ${secret:+-H "Authorization: Bearer $secret"} \
+		"$base/providers/rules/${1}" >/dev/null 2>&1; then
+		echo "asked mihomo to reload provider ${1}"
+	else
+		echo "could not reach mihomo API; restart it to pick the change up"
+	fi
 }
 
 case "${1:-}" in

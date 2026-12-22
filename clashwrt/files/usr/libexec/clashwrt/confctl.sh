@@ -28,6 +28,8 @@ if [ -f "$(dirname "$0")/net.sh" ]; then
 else
 	cw_curl() { curl "$@"; }
 fi
+# shellcheck source=api.sh
+. "$(dirname "$0")/api.sh"
 
 NAME="clashwrt"
 STAGING="/tmp/clashwrt-staging"
@@ -35,6 +37,7 @@ MAX_BACKUPS=10
 
 config_load clashwrt
 config_get MIHOMO_DIR config mihomo_dir /etc/mihomo
+config_get API_PORT config api_port 9090
 
 CONF="$MIHOMO_DIR/config.yaml"
 BACKUP_DIR="$MIHOMO_DIR/backups"
@@ -220,16 +223,12 @@ do_validate() {
 # process still listens on unless this very change moved them, in which case
 # the call fails and the caller restarts instead.
 api_reload() {
-	local ctl secret port host
-	ctl="$(sed -n 's/^external-controller:[ \t]*//p' "$CONF" | head -n1 | tr -d "\"'" | sed 's/[ \t]*#.*//')"
-	port="${ctl##*:}"
-	case "$port" in ''|*[!0-9]*) return 1 ;; esac
-	host="${ctl%:*}"
-	case "$host" in ''|0.0.0.0|'[::]'|::) host=127.0.0.1 ;; esac
-	secret="$(sed -n 's/^secret:[ \t]*//p' "$CONF" | head -n1 | sed 's/[ \t]#.*//; s/^["'"'"']//; s/["'"'"'][ \t]*$//')"
+	local base secret
+	base="$(api_base_url "$CONF" "$API_PORT")"
+	secret="$(api_secret "$CONF")"
 	curl -s -o /dev/null -f -m 15 -X PUT \
 		${secret:+-H "Authorization: Bearer $secret"} \
-		"http://$host:$port/configs?force=true" -d '{"path":"","payload":""}' 2>/dev/null
+		"$base/configs?force=true" -d '{"path":"","payload":""}' 2>/dev/null
 }
 
 do_apply() {

@@ -22,6 +22,23 @@ esac
 X
 chmod +x "$TMP/bin/curl"
 export PATH="$TMP/bin:$PATH" UCI_DB="$TMP/db" CLASHWRT_CONF="$TMP/config.yaml" LOG="$TMP/log"
+UCI_DB="$TMP/db" "$T/shim/uci" set clashwrt.config.api_port=9090
+
+## the config's external-controller wins over the UCI api_port fallback
+printf "external-controller: 0.0.0.0:9999 # custom\nsecret: 's3cr\"t' # note\n" > "$TMP/config.yaml"
+eq "proxies" '{"proxies":{}}' "$(sh "$L/apictl.sh" proxies)"
+grep -qx 'http://127.0.0.1:9099/proxies' "$LOG" && fail "config port not used" || pass "config port wins over UCI api_port"
+grep -qx 'http://127.0.0.1:9999/proxies' "$LOG" && pass "config external-controller is used" || fail "config external-controller is used ($(cat "$LOG"))"
+grep -qx 'Authorization: Bearer s3cr"t' "$LOG" && pass "quoted secret with comment is used" || fail "quoted secret with comment is used ($(cat "$LOG"))"
+
+## missing external-controller falls back to UCI api_port
+printf 'secret: plain\n' > "$TMP/config.yaml"
+UCI_DB="$TMP/db" "$T/shim/uci" set clashwrt.config.api_port=9091
+out="$(sh "$L/apictl.sh" proxies)"
+grep -qx 'http://127.0.0.1:9091/proxies' "$LOG" && pass "without external-controller UCI api_port is the fallback" || fail "without external-controller UCI api_port is the fallback ($(cat "$LOG"))"
+
+printf "external-controller: 0.0.0.0:9090\nsecret: 's3cr\"t'\n" > "$TMP/config.yaml"
+UCI_DB="$TMP/db" "$T/shim/uci" set clashwrt.config.api_port=9090
 
 eq "proxies" '{"proxies":{}}' "$(sh "$L/apictl.sh" proxies)"
 grep -qx 'http://127.0.0.1:9090/proxies' "$LOG" && pass "0.0.0.0 is asked on 127.0.0.1" || fail "0.0.0.0 is asked on 127.0.0.1"

@@ -8,6 +8,7 @@
 'require clashwrt.power as power';
 
 var UICTL = '/usr/libexec/clashwrt/uictl.sh';
+var CONFCTL = '/usr/libexec/clashwrt/confctl.sh';
 
 function say(node, ok, text) {
 	dom.content(node, E('div', {
@@ -21,20 +22,22 @@ return baseclass.extend({
 		return Promise.all([
 			uci.load('clashwrt'),
 			fs.exec(UICTL, ['list']).catch(function () { return { stdout: '' }; }),
-			fs.exec(UICTL, ['current']).catch(function () { return { stdout: '' }; })
+			fs.exec(UICTL, ['current']).catch(function () { return { stdout: '' }; }),
+			fs.exec(CONFCTL, ['read']).catch(function () { return { stdout: '' }; })
 		]);
 	},
 
 	render: function (data) {
 		var listRes = data[1] || {};
 		var currentRes = data[2] || {};
+		var confText = (data[3] && data[3].stdout) || '';
 
 		var list = ((listRes.stdout) || '').split('\n')
 			.filter(function (l) { return l.trim().length; })
 			.map(function (l) { var p = l.split('\t'); return { id: p[0], title: p[1] || p[0] }; });
 		var current = ((currentRes.stdout) || '').trim();
 
-		var apiPort = uci.get('clashwrt', 'config', 'api_port') || '9090';
+		var apiPort = power.apiPort(confText, uci.get('clashwrt', 'config', 'api_port') || '9090');
 		var uiUrl = 'http://' + window.location.hostname + ':' + apiPort + '/ui/';
 
 		var out = E('div');

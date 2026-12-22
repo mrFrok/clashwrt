@@ -152,7 +152,7 @@ return view.extend({
 
 		/* ---------------- shortcuts ---------------- */
 
-		var apiPort = uci.get('clashwrt', 'config', 'api_port') || '9090';
+		var apiPort = power.apiPort(cfgText, uci.get('clashwrt', 'config', 'api_port') || '9090');
 		var uiUrl = 'http://' + window.location.hostname + ':' + apiPort + '/ui/';
 
 		var btnRestart = E('button', {

@@ -15,20 +15,8 @@ CONF="${CLASHWRT_CONF:-${DIR:-/etc/mihomo}/config.yaml}"
 
 die() { echo "ERROR: $*" >&2; exit 1; }
 
-# the same reading of external-controller and secret as confctl.sh
-api_base() {
-	local ctl port host
-	ctl="$(sed -n 's/^external-controller:[ \t]*//p' "$CONF" | head -n1 | tr -d "\"'" | sed 's/[ \t]*#.*//')"
-	port="${ctl##*:}"
-	case "$port" in ''|*[!0-9]*) return 1 ;; esac
-	host="${ctl%:*}"
-	case "$host" in ''|0.0.0.0|'[::]'|::) host=127.0.0.1 ;; esac
-	echo "http://$host:$port"
-}
-
-api_secret() {
-	sed -n 's/^secret:[ \t]*//p' "$CONF" | head -n1 | sed 's/[ \t]#.*//; s/^["'"'"']//; s/["'"'"'][ \t]*$//'
-}
+# shellcheck source=api.sh
+. "$(dirname "$0")/api.sh"
 
 # every byte as %XX, as watchdog.sh does it (busybox has no od)
 urlenc() {
@@ -49,8 +37,8 @@ urlenc() {
 
 api() {
 	local base secret
-	base="$(api_base)" || die "no external-controller in $CONF"
-	secret="$(api_secret)"
+	base="$(api_base_url "$CONF" "$(uci -q get clashwrt.config.api_port 2>/dev/null)")"
+	secret="$(api_secret "$CONF")"
 	curl -sS -f -m "${API_TIMEOUT:-10}" ${secret:+-H "Authorization: Bearer $secret"} "$@" "$base$API_PATH" ||
 		die "the core did not answer (is it running?)"
 }

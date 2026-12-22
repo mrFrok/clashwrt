@@ -93,6 +93,8 @@ die() {
 # then takes this one, so one file would be a deadlock.
 # shellcheck source=lock.sh
 . "${CLASHWRT_LIBEXEC:-/usr/libexec/clashwrt}/lock.sh"
+# shellcheck source=api.sh
+. "${CLASHWRT_LIBEXEC:-/usr/libexec/clashwrt}/api.sh"
 fw_lock() { cw_lock "$LOCKFILE" 30 firewall; }
 
 # ---------------------------------------------------------------------------
@@ -226,6 +228,9 @@ resolve_ports() {
 	[ -n "$redir_port" ]  || redir_port="$(yaml_top redir-port)"
 	: "${tproxy_port:=}"
 	: "${redir_port:=}"
+	local hp
+	hp="$(api_host_port "$MIHOMO_CONF" "$api_port")"
+	api_port="${hp#* }"
 }
 
 # Every mode needs mihomo's own listeners excluded from interception, or the
@@ -1097,18 +1102,14 @@ core_table() { nft_has_table "inet meow"; }
 # config.yaml asks the core to capture (core-sync wrote the keys)
 core_marked() { [ -f "$MIHOMO_CONF" ] && grep -qF "$TUN_MARK_LINE" "$MIHOMO_CONF"; }
 
-# The core's REST API, at the controller config.yaml names (as confctl.sh
-# reaches it), with its secret.
+# The core's REST API, at the controller config.yaml names (api.sh reads the
+# file the running core actually uses), with its secret.
 core_api() {
-	local ctl host port secret
-	ctl="$(yaml_top external-controller)"
-	port="${ctl##*:}"
-	host="${ctl%:*}"
-	case "$port" in ''|*[!0-9]*) port="$api_port"; host="" ;; esac
-	case "$host" in ''|0.0.0.0|'[::]'|::|'*') host=127.0.0.1 ;; esac
-	secret="$(yaml_top secret)"
+	local base secret
+	base="$(api_base_url "$MIHOMO_CONF" "$api_port")"
+	secret="$(api_secret "$MIHOMO_CONF")"
 	curl -s -o /dev/null -f -m 20 -X "$1" ${secret:+-H "Authorization: Bearer $secret"} \
-		"http://$host:$port$2" ${3:+-d "$3"} 2>/dev/null
+		"$base$2" ${3:+-d "$3"} 2>/dev/null
 }
 
 # Capture on or off at runtime. Off stops the core's tun, which takes its

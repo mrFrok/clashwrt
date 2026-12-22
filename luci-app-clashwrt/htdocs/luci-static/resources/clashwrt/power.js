@@ -155,9 +155,9 @@ function firstRun(cfgText) {
 
 /* The API secret from config.yaml text: the top-level 'secret:' line, quotes
  * and a trailing comment taken off. Empty when there is none. */
-function apiSecret(cfg) {
-	var m = String(cfg || '').match(/^secret:[ \t]*(.*)$/m);
-	if (!m) return '';
+function yamlTopScalar(cfg, key) {
+	var m = String(cfg || '').match(new RegExp('^' + key + ':[ \\t]*(.*)$', 'm'));
+	if (!m) return null;
 	var v = m[1].trim();
 	var q = v.charAt(0);
 	if (q === '"' || q === "'") {
@@ -171,8 +171,34 @@ function apiSecret(cfg) {
 			if (q === '"' && ch === '\\' && i + 1 < v.length) { out += v.charAt(i + 1); i += 2; continue; }
 			out += ch; i++;
 		}
+		return '';
 	}
 	return v.replace(/[ \t]+#.*$/, '').trim();
+}
+
+function apiSecret(cfg) {
+	var v = yamlTopScalar(cfg, 'secret');
+	return v === null ? '' : v;
+}
+
+/* The controller port config.yaml actually uses, falling back when it names
+ * none or an unusable one. */
+function apiPort(cfg, fallback) {
+	var fb = String(fallback || '9090');
+	if (!/^\d+$/.test(fb) || +fb < 1 || +fb > 65535) fb = '9090';
+	var ctl = yamlTopScalar(cfg, 'external-controller');
+	if (!ctl) return fb;
+	var port;
+	if (ctl.charAt(0) === '[') {
+		var end = ctl.indexOf(']:');
+		if (end < 0) return fb;
+		port = ctl.slice(end + 2);
+	} else {
+		var i = ctl.lastIndexOf(':');
+		port = i < 0 ? ctl : ctl.slice(i + 1);
+	}
+	port = String(port).trim();
+	return (/^\d+$/.test(port) && +port >= 1 && +port <= 65535) ? port : fb;
 }
 
 /* What Proxy is using right now, from the mihomo API objects met while
@@ -206,6 +232,7 @@ function out(res) {
 return baseclass.extend({
 	parseStatus: parseStatus,
 	apiSecret: apiSecret,
+	apiPort: apiPort,
 	nodeLine: nodeLine,
 	bypassLine: bypassLine,
 	describe: describe,

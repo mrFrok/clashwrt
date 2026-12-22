@@ -18,7 +18,8 @@ X
 chmod +x "$TMP"/bin/* "$TMP/fw"
 
 export PATH="$TMP/bin:$PATH" UCI_DB="$TMP/db" FW_LOG="$TMP/fw.log" \
-	CLASHWRT_TEST=1 CLASHWRT_FUNCTIONS="$T/shim/functions.sh" CLASHWRT_RUNDIR="$TMP/run" CLASHWRT_FW="$TMP/fw"
+	CLASHWRT_TEST=1 CLASHWRT_FUNCTIONS="$T/shim/functions.sh" CLASHWRT_RUNDIR="$TMP/run" CLASHWRT_FW="$TMP/fw" \
+	CLASHWRT_LIBEXEC="$T/../clashwrt/files/usr/libexec/clashwrt"
 # shellcheck source=/dev/null
 . "$T/../clashwrt/files/usr/libexec/clashwrt/watchdog.sh"
 
@@ -174,5 +175,11 @@ grep -q '^\[-H\]$' "$TMP/curl.args" && fail "no secret: no Authorization header"
 printf "secret: 's3cr3t' # note\n" > "$CONF"
 out="$(api_delay Proxy 'http://probe')"
 grep -q '^\[Authorization: Bearer s3cr3t\]$' "$TMP/curl.args" && pass "secret: Authorization header sent as one argument" || fail "secret: Authorization header sent as one argument"
+
+# the controller port/address comes from config.yaml, not UCI api_port
+printf "external-controller: 0.0.0.0:9999 # custom\nsecret: 's3'\n" > "$CONF"
+api_port=9090
+out="$(api_delay Proxy 'http://probe')"
+grep -q '^\[http://127.0.0.1:9999/proxies/' "$TMP/curl.args" && pass "api_delay follows external-controller" || fail "api_delay follows external-controller ($(cat "$TMP/curl.args"))"
 
 finish

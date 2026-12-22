@@ -80,6 +80,16 @@ t('apiSecret keeps # and spaces inside quoted secrets', function () {
 	assert.strictEqual(power.apiSecret('secret: abc # note\n'), 'abc');
 });
 
+t('apiPort reads external-controller and falls back', function () {
+	assert.strictEqual(power.apiPort('external-controller: 0.0.0.0:9999\n', '9090'), '9999');
+	assert.strictEqual(power.apiPort("external-controller: '127.0.0.1:8888' # note\n", '9090'), '8888');
+	assert.strictEqual(power.apiPort('external-controller: "[::]:7777"\n', '9090'), '7777');
+	assert.strictEqual(power.apiPort('mode: rule\n', '9090'), '9090');
+	assert.strictEqual(power.apiPort('external-controller: 0.0.0.0:bad\n', '9090'), '9090');
+	assert.strictEqual(power.apiPort('external-controller: 0.0.0.0:70000\n', '9090'), '9090');
+	assert.strictEqual(power.apiPort('dns:\n  external-controller: 0.0.0.0:1111\n', '9090'), '9090');
+});
+
 t('nodeLine follows Proxy -> Auto -> node and takes the node delay', function () {
 	var n = power.nodeLine([
 		{ name: 'Proxy', type: 'Selector', now: 'Auto' },

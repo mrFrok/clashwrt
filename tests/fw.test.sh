@@ -159,6 +159,21 @@ printf "dns:\n  enhanced-mode: fake-ip\n  fake-ip-range: 10.1.2.3/0\n" > "$MIHOM
 eq "fake-ip range /0" "0.0.0.0/0" "$(fake_ip_net)"
 printf "dns:\n  enhanced-mode: redir-host\n" > "$MIHOMO_CONF"
 
+# the API endpoint follows config.yaml, not UCI api_port
+printf "external-controller: 0.0.0.0:9111 # custom\nsecret: 'top secret'\nmode: rule\n" > "$MIHOMO_CONF"
+api_port=9090; tproxy_port=""; redir_port=""
+resolve_ports
+eq "resolve_ports takes the API port from config.yaml" "9111" "$api_port"
+apply_nft
+grep -q 'tcp dport { 1053,9111 } return' "$TMP/batch" && pass "the firewall excludes the config's API port" || fail "the firewall excludes the config's API port"
+curl() { printf '%s\n' "$*" > "$TMP/curl.args"; }
+core_api PATCH /configs '{"tun":{"enable":true}}'
+grep -q 'http://127.0.0.1:9111/configs' "$TMP/curl.args" && pass "core_api uses the config endpoint" || fail "core_api uses the config endpoint ($(cat "$TMP/curl.args"))"
+grep -q 'Authorization: Bearer top secret' "$TMP/curl.args" && pass "core_api sends the config secret" || fail "core_api sends the config secret"
+unset -f curl
+api_port=9090
+printf "dns:\n  enhanced-mode: redir-host\n" > "$MIHOMO_CONF"
+
 # auto_redirect: no router chain, and the cgroup state from before is dropped
 : > "$RUNDIR/router-cgroups"; : > "$TMP/log"
 bypass_port="22"

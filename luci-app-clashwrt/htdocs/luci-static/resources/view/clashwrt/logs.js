@@ -36,9 +36,8 @@ return view.extend({
 
 	render: function (data) {
 		var conf = (data[1] && data[1].stdout) || '';
-		var apiPort = uci.get('clashwrt', 'config', 'api_port') || '9090';
-
 		var secret = power.apiSecret(conf);
+		var apiPort = power.apiPort(conf, uci.get('clashwrt', 'config', 'api_port') || '9090');
 
 		var lines = [];
 		var paused = false;
