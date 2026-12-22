@@ -182,6 +182,9 @@ grep -q '/owrt-v0.29.0-1/meow-tiny-upx_0.29.0-1_aarch64_cortex-a53.ipk$' "$TMP/s
 [ -f "$TMP/pkg/usr/lib/opkg/info/meow-tiny-upx.control" ] && pass "tiny-upx installs as its package" || fail "tiny-upx installs as its package"
 eq "tiny-upx is recorded" tiny-upx "$(uci get clashwrt.config.core_profile)"
 eq "status: tiny-upx profile" tiny-upx "$(st profile)"
+# replacing the same package does not need the 1 MB margin for a profile switch
+out="$(DF_FREE=10 upd core-use meow tiny-upx 2>&1)"; rc=$?
+[ "$rc" -eq 0 ] && pass "same-profile replacement works with tiny free space" || fail "same-profile replacement works with tiny free space ($out)"
 out="$(upd core-use meow full)" >/dev/null 2>&1
 
 # an .apk is named the apk way (this release lists none, so it stops there)

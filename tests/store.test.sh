@@ -75,6 +75,7 @@ linked && pass "ram: downloaded again at boot" || fail "ram: downloaded again at
 reboot; : > "$TMP/down"
 out="$(U core-prepare)"
 case "$out" in *"will keep trying in the background"*) pass "ram: a failed download is retried" ;; *) fail "ram: a failed download is retried ($out)" ;; esac
+case "$(U core-where)" in *"location:  none"*) pass "core-where: a missing RAM binary is not reported present" ;; *) fail "core-where: a missing RAM binary is not reported present" ;; esac
 rm -f "$TMP/down"; U core-prepare >/dev/null
 
 # ram -> flash: a real file again, nothing left in RAM or the store

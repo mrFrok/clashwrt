@@ -265,11 +265,11 @@ do_core_where() {
 	echo "core:      $(core_live_type)"
 	core_is_meow && echo "profile:   $(meow_live_profile)"
 	echo "store:     $(core_store)"
-	if core_is_meow; then
+	if core_is_meow && [ -x "$MEOW_BIN" ]; then
 		echo "location:  flash $(size_kb "$MEOW_BIN")K"
-	elif [ -L "$CORE_BIN" ]; then
+	elif [ -L "$CORE_BIN" ] && [ -x "$RAM_CORE" ]; then
 		echo "location:  ram $(size_kb "$RAM_CORE")K$( [ -f "$STORE_GZ" ] && echo ", packed on flash $(size_kb "$STORE_GZ")K")"
-	elif [ -f "$CORE_BIN" ]; then
+	elif [ -f "$CORE_BIN" ] && [ ! -L "$CORE_BIN" ]; then
 		echo "location:  flash $(size_kb "$CORE_BIN")K"
 	else
 		echo "location:  none"
@@ -1487,7 +1487,7 @@ stop_core() {
 do_meow_install() {
 	local want="$1"
 	local arch kind profile pkg tag asset url sha work tmp f kb need have spare running=0 stopped=0 p rel ok rc got
-	local old_meow=0 old_mihomo="" restored=0 old_profile=""
+	local old_meow=0 old_mihomo="" restored=0 old_profile="" same_profile=0
 
 	arch="$(meow_arch)" || die "meow-openwrt has no build for this router ($(sed -n "s/^DISTRIB_ARCH='\\(.*\\)'\$/\\1/p" /etc/openwrt_release 2>/dev/null | head -n1)); it is built for aarch64, ARMv7 (Cortex-A7, A9, A15), mipsel_24kc and mips_24kc. Keep mihomo: $0 core-use mihomo"
 	kind="$(pkg_kind)" || die "neither apk nor opkg found"
@@ -1535,7 +1535,10 @@ do_meow_install() {
 	# replaces, a mihomo on flash, its packed copy and spare cores. Nothing
 	# is touched when even that is not enough.
 	kb="$(pkg_unpacked_kb "$f")"
-	need=$(( $(meow_profile_disk_kb "$profile" "$kb") + 1024 ))
+	# replacing the same package in place reuses its room; only a profile
+	# switch needs the extra margin for unpacking alongside the old package
+	meow_pkg_present "$pkg" && same_profile=1
+	need=$(( $(meow_profile_disk_kb "$profile" "$kb") + (same_profile ? 0 : 1024) ))
 	have="$(usable_kb "$BIN_DIR")"
 	spare=0
 	old_profile="$(meow_live_profile)"
