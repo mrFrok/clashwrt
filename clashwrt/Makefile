@@ -49,6 +49,7 @@ define Package/clashwrt/install
 	$(INSTALL_BIN) ./files/usr/libexec/clashwrt/fw.sh $(1)/usr/libexec/clashwrt/fw.sh
 	$(INSTALL_BIN) ./files/usr/libexec/clashwrt/selftest.sh $(1)/usr/libexec/clashwrt/selftest.sh
 	$(INSTALL_BIN) ./files/usr/libexec/clashwrt/confctl.sh $(1)/usr/libexec/clashwrt/confctl.sh
+	$(INSTALL_BIN) ./files/usr/libexec/clashwrt/apictl.sh $(1)/usr/libexec/clashwrt/apictl.sh
 	$(INSTALL_BIN) ./files/usr/libexec/clashwrt/filectl.sh $(1)/usr/libexec/clashwrt/filectl.sh
 	$(INSTALL_BIN) ./files/usr/libexec/clashwrt/uictl.sh $(1)/usr/libexec/clashwrt/uictl.sh
 	$(INSTALL_BIN) ./files/usr/libexec/clashwrt/logctl.sh $(1)/usr/libexec/clashwrt/logctl.sh
