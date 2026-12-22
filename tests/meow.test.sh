@@ -69,11 +69,21 @@ remove)
 esac
 X
 printf '#!/bin/sh\nexit 1\n' > "$TMP/bin/pidof"
+# room checks read df: report a roomy tmpfs except where a test sets DF_FREE
+cat > "$TMP/bin/df" <<'X'
+#!/bin/sh
+for a; do p="$a"; done
+free="${DF_FREE:-1048576}"
+mp=/
+case "$p" in "$CLASHWRT_BIN_DIR"*) mp=/fakeflash ;; *) free=1048576 ;; esac
+echo "Filesystem 1K-blocks Used Available Use% Mounted on"
+echo "tmpfs 2097152 $((2097152 - free)) $free 1% $mp"
+X
 chmod +x "$TMP/bin/"*
 export PATH="$TMP/bin:$PATH" UCI_DB="$TMP/db" SRV="$TMP/srv" TSHA FSHA MSHA \
 	CLASHWRT_BIN_DIR="$TMP/core" CLASHWRT_CORE_INIT="$TMP/no-init" CLASHWRT_STORE_DIR="$TMP/store" \
 	CLASHWRT_TMPDIR="$TMP/work" CLASHWRT_PKG_ROOT="$TMP/pkg" CLASHWRT_PKG=ipk \
-	MIHOMO_ARCH=arm64 MEOW_ARCH=aarch64_cortex-a53
+	MIHOMO_ARCH=arm64 MEOW_ARCH=aarch64_cortex-a53 DF_FREE=1048576
 
 upd() { sh "$L/updctl.sh" "$@" 2>&1; }
 st() { upd core-status | sed -n "s/^$1:[[:space:]]*//p"; }
@@ -131,6 +141,27 @@ out="$(upd core-use meow full)"
 	pass "full replaces tiny" || fail "full replaces tiny ($out)"
 eq "and the link still holds" "$TMP/core/meow" "$(readlink "$TMP/core/mihomo")"
 
+# a failed profile replacement restores the previous core and package
+old_hash="$(sha256sum "$TMP/core/meow" | awk '{ print $1 }')"
+mv "$TMP/bin/opkg" "$TMP/bin/opkg.real"
+cat > "$TMP/bin/opkg" <<'X'
+#!/bin/sh
+case "$1" in
+	install) exit 1 ;;
+	remove) "$(dirname "$0")/opkg.real" "$@" ;;
+esac
+X
+chmod +x "$TMP/bin/opkg"
+out="$(upd core-use meow tiny)"; rc=$?
+[ "$rc" -ne 0 ] && pass "a failed profile install fails" || fail "a failed profile install fails ($out)"
+case "$out" in *"the old core is back"*) pass "and says the old core is back" ;; *) fail "and says the old core is back ($out)" ;; esac
+eq "the old binary is back" "$old_hash" "$(sha256sum "$TMP/core/meow" 2>/dev/null | awk '{ print $1 }')"
+[ -f "$TMP/pkg/usr/lib/opkg/info/meow-full.control" ] && [ ! -f "$TMP/pkg/usr/lib/opkg/info/meow-tiny.control" ] &&
+	pass "the old package record is back" || fail "the old package record is back"
+eq "and the core still reports its profile" full "$(st profile)"
+eq "and the note is unchanged" "owrt-v0.29.0-1 meow-full" "$(cat "$TMP/store/meow.note")"
+mv "$TMP/bin/opkg.real" "$TMP/bin/opkg"
+
 # an .apk is named the apk way (this release lists none, so it stops there)
 out="$(CLASHWRT_PKG=apk upd core-use meow tiny)"
 case "$out" in *"has no package for aarch64_cortex-a53 (meow-tiny-0.29.0-r1_aarch64_cortex-a53.apk)"*) pass "the apk file name; a release without it says so" ;; *) fail "the apk file name ($out)" ;; esac
@@ -160,4 +191,27 @@ eq "status: the core" mihomo "$(st core)"
 uci set clashwrt.config.mode=auto_redirect
 upd core-use mihomo >/dev/null 2>&1
 eq "auto_redirect, which mihomo cannot do, goes back to the test's mode" tproxy "$(uci get clashwrt.config.mode)"
+
+# a failed switch from mihomo to meow restores mihomo even when its flash
+# copy had to be removed first to make room
+mihomo_hash="$(sha256sum "$TMP/core/mihomo" | awk '{ print $1 }')"
+mv "$TMP/bin/opkg" "$TMP/bin/opkg.real"
+cat > "$TMP/bin/opkg" <<'X'
+#!/bin/sh
+case "$1" in
+	install) exit 1 ;;
+	remove) "$(dirname "$0")/opkg.real" "$@" ;;
+esac
+X
+chmod +x "$TMP/bin/opkg"
+DF_FREE=900 out="$(upd core-use meow full)"; rc=$?
+[ "$rc" -ne 0 ] && pass "a failed switch to meow fails" || fail "a failed switch to meow fails ($out)"
+case "$out" in *"the old core is back"*) pass "and reports mihomo restored" ;; *) fail "and reports mihomo restored ($out)" ;; esac
+eq "mihomo's binary is back" "$mihomo_hash" "$(sha256sum "$TMP/core/mihomo" 2>/dev/null | awk '{ print $1 }')"
+eq "core_type is still mihomo" mihomo "$(uci get clashwrt.config.core_type)"
+mv "$TMP/bin/opkg.real" "$TMP/bin/opkg"
+
+# core-use meow with no profile defaults to full
+out="$(upd core-use meow)"
+eq "meow's default profile is full" full "$(uci get clashwrt.config.core_profile)"
 finish

@@ -263,7 +263,7 @@ valid_tag() {
 # Where the core is, without asking GitHub anything: for the Storage tab.
 do_core_where() {
 	echo "core:      $(core_live_type)"
-	core_is_meow && echo "profile:   $(core_is_meow_profile)"
+	core_is_meow && echo "profile:   $(meow_live_profile)"
 	echo "store:     $(core_store)"
 	if core_is_meow; then
 		echo "location:  flash $(size_kb "$MEOW_BIN")K"
@@ -557,7 +557,7 @@ pick_workdir() {
 # free, but that leaves a moment with no core at all -- and if the write then
 # fails, the router stays that way. That is why the room is checked first.
 install_core_binary() {
-	local src="$1" plan="$2" backup
+	local src="$1" plan="$2" backup meow_backup=""
 	local staged="$BIN_DIR/.mihomo.clashwrt-new" i=0
 
 	rm -f "$staged"
@@ -593,10 +593,24 @@ install_core_binary() {
 		;;
 	esac
 
-	# meow's room is only had back by removing its package
+	# meow's room is only had back by removing its package; keep a copy of
+	# its binary and package records in RAM first, so a failed write can put
+	# the working core back.
 	if core_is_meow; then
+		meow_backup="${RAM_DIR}.old-meow"
+		rm -rf "$meow_backup"
+		if ram_no_room "$(size_kb "$MEOW_BIN")" "$RAM_DIR" >/dev/null ||
+			! backup_meow "$meow_backup"; then
+			rm -rf "$meow_backup"
+			echo "ERROR: not enough RAM to back up meow-openwrt before replacing it; nothing was changed" >&2
+			return 1
+		fi
 		echo "removing meow-openwrt to make room"
-		meow_remove_pkgs || { echo "ERROR: could not remove the meow-openwrt package; the old core is untouched" >&2; return 1; }
+		meow_remove_pkgs || {
+			rm -rf "$meow_backup"
+			echo "ERROR: could not remove the meow-openwrt package; the old core is untouched" >&2
+			return 1
+		}
 	fi
 	# a link into RAM (or to meow) is replaced, not written through
 	[ -L "$CORE_BIN" ] && rm -f "$CORE_BIN"
@@ -609,17 +623,20 @@ install_core_binary() {
 	fi
 	if ! cp -f "$src" "$CORE_BIN"; then
 		rm -f "$CORE_BIN"
-		if [ -n "$backup" ] && cp -f "$backup" "$CORE_BIN"; then
+		if [ -n "$meow_backup" ] && restore_meow "$meow_backup"; then
+			rm -rf "$meow_backup"
+			echo "ERROR: $BIN_DIR ran out of room for the new core; the old core is back" >&2
+		elif [ -n "$backup" ] && cp -f "$backup" "$CORE_BIN"; then
 			chmod 0755 "$CORE_BIN"
 			echo "ERROR: $BIN_DIR ran out of room for the new core; the old core is back" >&2
 		else
 			rm -f "$CORE_BIN"
 			echo "ERROR: could not install $CORE_BIN; there is no core on flash now (Settings -> Storage can keep it in RAM)" >&2
 		fi
-		rm -f "$backup"
+		rm -f "$backup"; rm -rf "$meow_backup"
 		return 1
 	fi
-	rm -f "$backup"
+	rm -f "$backup"; rm -rf "$meow_backup"
 	chmod 0755 "$CORE_BIN"
 }
 
@@ -1190,6 +1207,41 @@ do_core_store() {
 # "<tag> <package>" of the meow installed here
 MEOW_NOTE="$STORE_DIR/meow.note"
 
+# Save the installed meow binary, package database records and note so a
+# failed replacement can restore the working core.
+backup_meow() {
+	local dir="$1" p f rel
+	mkdir -p "$dir/pkg" || return 1
+	cp -a "$MEOW_BIN" "$dir/meow" || return 1
+	for p in meow-tiny meow meow-full; do
+		for f in "$PKG_ROOT/usr/lib/opkg/info/$p".* "$PKG_ROOT/lib/apk/packages/$p".list; do
+			[ -f "$f" ] || continue
+			rel="${f#"$PKG_ROOT"}"
+			mkdir -p "$dir/pkg${rel%/*}" && cp -f "$f" "$dir/pkg$rel" || return 1
+		done
+	done
+	[ -f "$MEOW_NOTE" ] && { cp -f "$MEOW_NOTE" "$dir/note" || return 1; }
+	return 0
+}
+
+restore_meow() {
+	local dir="$1" f rel dest
+	[ -f "$dir/meow" ] || return 1
+	cp -f "$dir/meow" "$MEOW_BIN" || return 1
+	chmod 0755 "$MEOW_BIN" || return 1
+	ln -sfn "$MEOW_BIN" "$CORE_BIN" || return 1
+	if [ -d "$dir/pkg" ]; then
+		for f in "$dir/pkg"/usr/lib/opkg/info/* "$dir/pkg"/lib/apk/packages/*; do
+			[ -f "$f" ] || continue
+			rel="${f#"$dir/pkg"}"
+			dest="$PKG_ROOT$rel"
+			mkdir -p "${dest%/*}" && cp -f "$f" "$dest" || return 1
+		done
+	fi
+	[ -f "$dir/note" ] && { cp -f "$dir/note" "$MEOW_NOTE" || return 1; }
+	return 0
+}
+
 core_type() {
 	case "${CORE_TYPE:-$(uci -q get clashwrt.config.core_type)}" in
 		meow) echo meow ;; *) echo mihomo ;;
@@ -1225,7 +1277,7 @@ follow_core_mode() {
 
 meow_profile() {
 	case "${MEOW_PROFILE:-$(uci -q get clashwrt.config.core_profile)}" in
-		tiny) echo tiny ;; full) echo full ;; *) echo lightweight ;;
+		tiny) echo tiny ;; lightweight) echo lightweight ;; *) echo full ;;
 	esac
 }
 
@@ -1247,7 +1299,7 @@ meow_pkgs_present() {
 	return 1
 }
 
-core_is_meow_profile() {
+meow_live_profile() {
 	local p
 	for p in tiny lightweight full; do
 		meow_pkg_present "$(meow_pkg "$p")" && { echo "$p"; return 0; }
@@ -1419,6 +1471,7 @@ stop_core() {
 do_meow_install() {
 	local want="$1"
 	local arch kind profile pkg tag asset url sha work tmp f kb need have spare running=0 stopped=0 p rel ok rc got
+	local old_meow=0 old_mihomo="" restored=0
 
 	arch="$(meow_arch)" || die "meow-openwrt has no build for this router ($(sed -n "s/^DISTRIB_ARCH='\\(.*\\)'\$/\\1/p" /etc/openwrt_release 2>/dev/null | head -n1)); it is built for aarch64, ARMv7 (Cortex-A7, A9, A15), mipsel_24kc and mips_24kc. Keep mihomo: $0 core-use mihomo"
 	kind="$(pkg_kind)" || die "neither apk nor opkg found"
@@ -1477,6 +1530,24 @@ do_meow_install() {
 		die "not enough room on flash for meow-openwrt: it needs about ${need}K, there is ${have}K free and the switch frees ${spare}K. Try the tiny profile, or free some space on the overlay"
 	fi
 
+	# Keep what is needed to put the old core back before anything is
+	# stopped, removed or replaced.
+	if core_is_meow; then
+		old_meow=1
+		backup_meow "$tmp/old-meow" || {
+			rm -rf "$tmp"
+			die "could not back up the current core; nothing was changed"
+		}
+	fi
+	if [ -f "$CORE_BIN" ] && [ ! -L "$CORE_BIN" ] && [ "$have" -lt "$need" ]; then
+		if ! gzip -c "$CORE_BIN" > "$tmp/old-mihomo.gz" 2>/dev/null ||
+			[ ! -s "$tmp/old-mihomo.gz" ]; then
+			rm -rf "$tmp"
+			die "could not back up the current core; nothing was changed"
+		fi
+		old_mihomo="$tmp/old-mihomo.gz"
+	fi
+
 	pidof mihomo >/dev/null 2>&1 && running=1
 	# a running meow is not replaced under itself; nor is anything, when its
 	# room has to be had back first
@@ -1514,10 +1585,29 @@ do_meow_install() {
 	[ "$ok" = 1 ] && [ "$rc" != 0 ] &&
 		echo "WARNING: $kind reported an error, but $pkg $tag is installed: the error is elsewhere in the package database ('apk fix' or 'opkg' shows what)" >&2
 	if [ "$ok" != 1 ]; then
+		# remove a partial new package before putting the old core back
+		if meow_pkg_present "$pkg"; then
+			if [ "$kind" = apk ]; then apk del "$pkg" >/dev/null 2>&1 || true
+			else opkg remove "$pkg" >/dev/null 2>&1 || true
+			fi
+		fi
+		if [ "$old_meow" = 1 ] && restore_meow "$tmp/old-meow"; then
+			restored=1
+		elif [ -n "$old_mihomo" ] && [ -f "$old_mihomo" ]; then
+			if gzip -dc "$old_mihomo" > "$CORE_BIN.new.$$" 2>/dev/null &&
+				chmod 0755 "$CORE_BIN.new.$$" &&
+				mv -f "$CORE_BIN.new.$$" "$CORE_BIN"; then
+				restored=1
+			else
+				rm -f "$CORE_BIN.new.$$"
+			fi
+		elif [ -x "$CORE_BIN" ]; then
+			restored=1
+		fi
 		rm -rf "$tmp"
-		if [ -x "$CORE_BIN" ]; then
+		if [ "$restored" = 1 ]; then
 			[ "$stopped" = 1 ] && "$CORE_INIT" start >/dev/null 2>&1
-			die "could not install $asset; the old core is still in place"
+			die "could not install $asset; the old core is back"
 		fi
 		die "could not install $asset, and the old core is gone; install one again: $0 core-use mihomo"
 	fi
@@ -1703,6 +1793,7 @@ case "${1:-}" in
 	core-env)     do_core_env ;;
 	core-where)   do_core_where ;;
 	arch)         map_arch ;;
+	meow-arch)    meow_arch ;;
 	core-retry)   do_core_retry ;;
 	core-store)   do_core_store "${2:-}" ;;
 	core-use)     do_core_use "${2:-}" "${3:-}" ;;
@@ -1712,7 +1803,7 @@ case "${1:-}" in
 	self-update)  do_self_update ;;
 	log)          do_log ;;
 	*)
-		echo "usage: $0 core-status|core-install [version]|core-use mihomo|meow [profile]|core-store flash|gz|ram|core-prepare|cores|prune-cores|self-status|self-update|log" >&2
+		echo "usage: $0 core-status|core-install [version]|core-use mihomo|meow [profile]|core-store flash|gz|ram|core-where|arch|meow-arch|core-prepare|core-boot|core-env|core-retry|cores|prune-cores|self-status|self-update|log" >&2
 		exit 1
 		;;
 esac
