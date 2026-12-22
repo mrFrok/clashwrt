@@ -132,7 +132,6 @@ function splitAuthority(auth) {
 
 function applyTransport(p, q) {
 	var net = q.type || q.net || 'tcp';
-	if (net === 'h2') net = 'h2';
 	p.network = net;
 
 	if (net === 'ws') {
@@ -342,6 +341,7 @@ function proxyToYaml(p) {
 
 var UDP_GROUP = 'ProxyUDP';
 var DEFAULT_DNS = 'quad9-doh';
+var DEFAULT_UDP_FILTER = '(?i)(hysteria|hy2|tuic)';
 var FETCH_LISTENER = 'clashwrt-fetch';
 var TUN_STACKS = ['system', 'gvisor', 'mixed', 'mips'];
 
@@ -444,21 +444,6 @@ function findGroup(lines, name) {
 	for (var i = 0; i < all.length; i++)
 		if (all[i].name === name) return { start: all[i].start, end: all[i].end };
 	return null;
-}
-
-function rulesRange(lines) {
-	var i, start = -1;
-	for (i = 0; i < lines.length; i++) {
-		if (/^rules:\s*$/.test(lines[i])) { start = i + 1; break; }
-	}
-	if (start < 0) return null;
-	var end = lines.length;
-	for (i = start; i < lines.length; i++) {
-		var ln = lines[i];
-		if (!ln.trim()) continue;
-		if (!/^\s*-/.test(ln) && indentOf(ln) === 0) { end = i; break; }
-	}
-	return { start: start, end: end };
 }
 
 /* Split "- IP-CIDR,1.2.3.0/24,Proxy" into its parts, or null if it is not a
@@ -816,7 +801,7 @@ function unq(v) {
 /* [start, end) of a top-level section's body. Comments and blank lines do
  * not end it; a non-list line at column 0 does. */
 function sectionRange(lines, key) {
-	var re = new RegExp('^' + key + ':\\s*(#.*)?$');
+	var re = new RegExp('^' + key + ':[ \\t]*(#.*)?\\r?$');
 	var i, start = -1;
 	for (i = 0; i < lines.length; i++) {
 		if (re.test(lines[i])) { start = i + 1; break; }
@@ -1072,6 +1057,7 @@ return baseclass.extend({
 	DNS_PRESETS: DNS_PRESETS,
 	UDP_GROUP: UDP_GROUP,
 	DEFAULT_DNS: DEFAULT_DNS,
+	DEFAULT_UDP_FILTER: DEFAULT_UDP_FILTER,
 	TUN_STACKS: TUN_STACKS,
 	GEN_FORMAT: GEN_FORMAT,
 	AUTO_GROUP: AUTO_GROUP,
@@ -1112,7 +1098,7 @@ return baseclass.extend({
 	enableSplit: function (text, opts) {
 		opts = opts || {};
 		var tcpGroup = opts.tcpGroup || 'Proxy';
-		var udpFilter = opts.udpFilter || '(?i)(hysteria|hy2|tuic)';
+		var udpFilter = opts.udpFilter || DEFAULT_UDP_FILTER;
 		var lines = (text || '').split('\n');
 
 		if (findGroup(lines, UDP_GROUP))
@@ -1173,7 +1159,7 @@ return baseclass.extend({
 
 		/* now the rules: every rule that sends something to the TCP group
 		 * gets a UDP-scoped twin in front of it */
-		var rr = rulesRange(lines);
+		var rr = sectionRange(lines, 'rules');
 		if (!rr) throw new Error('no rules: section found');
 
 		var out = lines.slice(0, rr.start);
@@ -1389,10 +1375,6 @@ return baseclass.extend({
 			L.push('  proxy-server-nameserver:');
 			boot.forEach(function (s) { L.push('    - ' + yamlScalar(s)); });
 		}
-		if (o.directDns && o.directDns.length) {
-			L.push('  direct-nameserver:');
-			o.directDns.forEach(function (s) { L.push('    - ' + yamlScalar(s)); });
-		}
 
 		/* Russian domains resolved by a Russian resolver over DoH. Worth
 		 * separating: a resolver abroad hands back whichever CDN node is
@@ -1476,7 +1458,7 @@ return baseclass.extend({
 		var udpNames = names.filter(function (n, i) {
 			return UDP_NATIVE.indexOf(proxies[i].type) >= 0;
 		});
-		var udpFilter = o.udpFilter || '(?i)(hysteria|hy2|tuic)';
+		var udpFilter = o.udpFilter || DEFAULT_UDP_FILTER;
 
 		L.push('proxy-groups:');
 		L.push('  - name: Proxy');

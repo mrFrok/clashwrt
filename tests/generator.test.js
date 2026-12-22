@@ -391,4 +391,41 @@ t('subNodeNames reads Clash YAML, share links and base64', function () {
 	assert.deepStrictEqual(gen.subNodeNames(''), []);
 });
 
+	t('enableSplit works with CRLF and a rules header comment', function () {
+	var cfg = 'proxy-groups:\r\n  - { name: Proxy, type: select, proxies: [n1] }\r\n' +
+		'rules: # comment\r\n  - DOMAIN-SUFFIX,example.com,Proxy\r\n  - MATCH,DIRECT\r\n';
+	var out = gen.enableSplit(cfg, { udpFilter: '(?i)hy2' });
+	assert.ok(/  - AND,\(\(NETWORK,udp\),\(DOMAIN-SUFFIX,example\.com\)\),ProxyUDP\r?\n/.test(out), out);
+	var prov = 'proxy-groups:\n  - name: Proxy\n    type: select\n    use: [sub]\nrules:\n  - MATCH,Proxy\n';
+	out = gen.enableSplit(prov, { udpFilter: '(?i)hy2' });
+	assert.ok(/filter: '\(\?i\)hy2'/.test(out), out);
+});
+
+t('enableSplit skips a column-0 comment inside rules and keeps the rules after it', function () {
+	var cfg = 'proxy-groups:\n  - { name: Proxy, type: select, proxies: [n1] }\n' +
+		'rules:\n  - DOMAIN-SUFFIX,a.example,Proxy\n# comment at column 0\n' +
+		'  - DOMAIN-SUFFIX,b.example,Proxy\n  - MATCH,DIRECT\n';
+	var out = gen.enableSplit(cfg);
+	assert.ok(out.indexOf('AND,((NETWORK,udp),(DOMAIN-SUFFIX,a.example)),ProxyUDP') >= 0, out);
+	assert.ok(out.indexOf('AND,((NETWORK,udp),(DOMAIN-SUFFIX,b.example)),ProxyUDP') >= 0, out);
+});
+
+t('enableSplit refuses a config with no rules section', function () {
+	assert.throws(function () {
+		gen.enableSplit('proxy-groups:\n  - { name: Proxy, type: select }\n');
+	}, /no rules.*section found/);
+	assert.throws(function () {
+		gen.enableSplit('proxy-groups:\n  - { name: Proxy, type: select }\nrules: [MATCH,DIRECT]\n');
+	}, /no rules.*section found/);
+});
+
+t('DEFAULT_UDP_FILTER is the default and can be overridden', function () {
+	assert.strictEqual(gen.DEFAULT_UDP_FILTER, '(?i)(hysteria|hy2|tuic)');
+	var opts = { subscriptions: ['https://s/x'], mode: 'tun', routing: 'direct_except_list', udpSplit: true };
+	var y = gen.generate(opts);
+	assert.ok(y.indexOf("filter: '(?i)(hysteria|hy2|tuic)'") >= 0, y);
+	var z = gen.generate(Object.assign({}, opts, { udpFilter: '(?i)tuic' }));
+	assert.ok(z.indexOf("filter: '(?i)tuic'") >= 0, z);
+});
+
 console.log(n + ' generator tests passed');
