@@ -237,7 +237,8 @@ esac
 # meow-openwrt's profiles unpacked. Current releases (v0.32): tiny up to
 # ~11.1 MB, tiny-upx ~3.9 MB (UPX-packed), lightweight ~11.9 MB, full
 # ~18.4 MB on the biggest arch (mipsel), plus about 1 MB margin. A Rust
-# binary packs worse than Go's, so three quarters on a compressing flash.
+# binary packs worse than Go's, so three quarters on a compressing flash;
+# tiny-upx is already compressed, so it keeps its full size.
 MEOW_TINY_UPX_KB=5120
 MEOW_TINY_KB=12288
 MEOW_LIGHT_KB=13312
@@ -247,14 +248,13 @@ case "$_fs" in *compr=none*) ;; ubifs\ *|jffs2\ *)
 	MEOW_TINY_KB=$((MEOW_TINY_KB * 3 / 4)); MEOW_LIGHT_KB=$((MEOW_LIGHT_KB * 3 / 4)); MEOW_FULL_KB=$((MEOW_FULL_KB * 3 / 4)) ;;
 esac
 # the OpenWrt arches meow-openwrt publishes packages for (updctl.sh meow_arch)
-MEOW_OK=0
+MEOW_ARCH_OK=0
 case "$(sed -n "s/^DISTRIB_ARCH='\\(.*\\)'\$/\\1/p" /etc/openwrt_release 2>/dev/null | head -n1)" in
 	aarch64_generic|aarch64_cortex-a53|aarch64_cortex-a72|aarch64_cortex-a76|\
 	arm_cortex-a7_neon-vfpv4|arm_cortex-a15_neon-vfpv4|\
 	arm_cortex-a9|arm_cortex-a9_neon|arm_cortex-a9_vfpv3-d16|\
-	mipsel_24kc|mips_24kc) MEOW_OK=1 ;;
+	mipsel_24kc|mips_24kc) MEOW_ARCH_OK=1 ;;
 esac
-[ "$FLASH_KB" -ge "$MEOW_TINY_UPX_KB" ] || MEOW_OK=0
 # A "256 MB" router shows less in MemTotal (an AX3000T about 230 MB), so the
 # line is 192 MB, as in updctl.sh.
 RAM_OK=0; [ "$MEM_KB" -ge 196608 ] && RAM_OK=1
@@ -263,6 +263,7 @@ CUR_STORE="$(uci -q get clashwrt.config.core_store 2>/dev/null)" || CUR_STORE=""
 CUR_TYPE=mihomo
 [ "$(readlink /usr/bin/mihomo 2>/dev/null)" = /usr/bin/meow ] && CUR_TYPE=meow
 CUR_PROFILE="$(uci -q get clashwrt.config.core_profile 2>/dev/null)" || CUR_PROFILE=""
+case "$CUR_PROFILE" in tiny-upx|tiny|lightweight|full) ;; *) CUR_PROFILE="" ;; esac
 CUR_CHANNEL=release
 grep -q '^repo=.*/archive/refs/heads/' /usr/libexec/clashwrt/.install-info 2>/dev/null && CUR_CHANNEL=main
 HAVE_CORE=0; command -v mihomo >/dev/null 2>&1 && HAVE_CORE=1
@@ -293,6 +294,14 @@ select_core() {
 	CORE_TYPE="$CUR_TYPE"
 	MEOW_PROFILE=""
 	[ "$SKIP_CORE" != 1 ] || return 0
+	# meow needs a build for this arch and room for the smallest package on a
+	# fresh install; an installed meow already has its room and is replaced in
+	# place, so a nearly full flash must not force a switch to mihomo
+	MEOW_OK=0
+	if [ "$MEOW_ARCH_OK" = 1 ] &&
+		{ [ "$CUR_TYPE" = meow ] || [ "$FLASH_KB" -ge "$MEOW_TINY_UPX_KB" ]; }; then
+		MEOW_OK=1
+	fi
 	_mihomo_ok=0
 	{ [ "$FLASH_KB" -ge "$CORE_MIN_KB" ] || [ "$RAM_OK" = 1 ]; } && _mihomo_ok=1
 	if [ "$HAVE_CORE" = 1 ]; then
@@ -324,7 +333,13 @@ select_core() {
 		[ "$FLASH_KB" -ge "$MEOW_TINY_KB" ] && { _opts="$_opts tiny"; _rec=tiny; }
 		[ "$FLASH_KB" -ge "$MEOW_LIGHT_KB" ] && { _opts="$_opts lightweight"; _rec=lightweight; }
 		[ "$FLASH_KB" -ge "$MEOW_FULL_KB" ] && { _opts="$_opts full"; _rec=full; }
-		[ -n "$CUR_PROFILE" ] && [ "$CUR_TYPE" = meow ] && case " $_opts " in *" $CUR_PROFILE "*) _rec="$CUR_PROFILE" ;; esac
+		# keep the installed profile available even when the free-space
+		# estimate (with its margin) does not include it: replacing it reuses
+		# the room its binary already holds
+		if [ "$CUR_TYPE" = meow ] && [ -n "$CUR_PROFILE" ]; then
+			case " $_opts " in *" $CUR_PROFILE "*) ;; *) _opts="$_opts $CUR_PROFILE" ;; esac
+			_rec="$CUR_PROFILE"
+		fi
 		if [ -n "$WANT_PROFILE" ]; then
 			case " $_opts " in *" $WANT_PROFILE "*) ;; *) die "MEOW_PROFILE=$WANT_PROFILE does not fit: $(mb "$FLASH_KB") of flash is free" ;; esac
 			MEOW_PROFILE="$WANT_PROFILE"

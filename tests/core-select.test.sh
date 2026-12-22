@@ -21,9 +21,9 @@ die() { echo "DIE: $*" >&2; exit 1; }
 
 setup() {
 	SKIP_CORE=0; WANT_TYPE=""; WANT_PROFILE=""; MEOW_PROFILE=""
-	INTERACTIVE=0; QUICK=0; RAM_OK=1; MEOW_OK=1
+	INTERACTIVE=0; QUICK=0; RAM_OK=1; MEOW_ARCH_OK=1
 	FLASH_KB=262144; CUR_TYPE=mihomo; CUR_PROFILE=""; HAVE_CORE=0
-	unset _mihomo_ok
+	unset _mihomo_ok MEOW_OK
 }
 
 setup; select_core
@@ -43,10 +43,10 @@ eq "existing meow keeps its profile" "lightweight" "$MEOW_PROFILE"
 setup; WANT_TYPE=mihomo; select_core
 eq "explicit CORE_TYPE=mihomo is kept" "mihomo" "$CORE_TYPE"
 
-setup; FLASH_KB=60000; RAM_OK=0; MEOW_OK=0; select_core
+setup; FLASH_KB=60000; RAM_OK=0; MEOW_ARCH_OK=0; select_core
 eq "unsupported arch uses mihomo" "mihomo" "$CORE_TYPE"
 
-out="$(setup; MEOW_OK=0; WANT_TYPE=meow; select_core 2>&1)"; rc=$?
+out="$(setup; MEOW_ARCH_OK=0; WANT_TYPE=meow; select_core 2>&1)"; rc=$?
 [ "$rc" -ne 0 ] && case "$out" in *"CORE_TYPE=meow is not possible"*) true ;; *) false ;; esac &&
 	pass "explicit meow on unsupported arch is refused" || fail "explicit meow on unsupported arch is refused ($out)"
 
@@ -59,6 +59,24 @@ eq "flash fitting only tiny picks tiny" "tiny" "$MEOW_PROFILE"
 
 setup; FLASH_KB=$((MEOW_TINY_UPX_KB + 100)); RAM_OK=0; select_core
 eq "flash fitting only tiny-upx picks tiny-upx" "tiny-upx" "$MEOW_PROFILE"
+
+setup; FLASH_KB=$((MEOW_TINY_UPX_KB - 2000)); RAM_OK=0; select_core
+eq "fresh install with too little flash uses mihomo" "mihomo" "$CORE_TYPE"
+
+setup; HAVE_CORE=1; CUR_TYPE=meow; CUR_PROFILE=tiny-upx; FLASH_KB=$((MEOW_TINY_UPX_KB - 2000)); RAM_OK=0; select_core
+eq "existing meow survives low free flash" "meow" "$CORE_TYPE"
+eq "and keeps tiny-upx" "tiny-upx" "$MEOW_PROFILE"
+
+setup; HAVE_CORE=1; CUR_TYPE=meow; CUR_PROFILE=full; FLASH_KB=$((MEOW_LIGHT_KB + 100)); RAM_OK=0; select_core
+eq "existing full is kept when thresholds only offer lightweight" "meow" "$CORE_TYPE"
+eq "with its own profile" "full" "$MEOW_PROFILE"
+
+setup; HAVE_CORE=1; CUR_TYPE=meow; CUR_PROFILE=full; WANT_PROFILE=full; FLASH_KB=$((MEOW_LIGHT_KB + 100)); RAM_OK=0; select_core
+eq "explicit same profile is accepted on low flash" "full" "$MEOW_PROFILE"
+
+out="$(setup; WANT_PROFILE=full; FLASH_KB=$((MEOW_LIGHT_KB + 100)); RAM_OK=0; select_core 2>&1)"; rc=$?
+[ "$rc" -ne 0 ] && case "$out" in *"MEOW_PROFILE=full does not fit"*) true ;; *) false ;; esac &&
+	pass "a new profile that does not fit is refused" || fail "a new profile that does not fit is refused ($out)"
 
 setup; WANT_PROFILE=tiny; select_core
 eq "explicit MEOW_PROFILE is kept" "tiny" "$MEOW_PROFILE"
