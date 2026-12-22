@@ -1773,3 +1773,9 @@ msgstr ""
 
 msgid "The configuration could not be applied."
 msgstr ""
+
+msgid "The core was switched and the configuration was installed, but the core did not restart."
+msgstr ""
+
+msgid "The configuration was installed, but the core did not restart."
+msgstr ""

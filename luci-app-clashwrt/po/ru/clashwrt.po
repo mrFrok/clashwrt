@@ -265,7 +265,7 @@ msgid "Replace configuration"
 msgstr "Заменить конфигурацию"
 
 msgid "This replaces mihomo's config.yaml. The current one is backed up first; a file the core rejects is not installed. A changed proxy core is installed during apply, and failures are reported."
-msgstr "Это заменит config.yaml mihomo. Текущий файл сначала копируется в резерв, и ничего не устанавливается, пока mihomo не примет новый."
+msgstr "Это заменит config.yaml mihomo. Текущий файл сначала сохраняется в резервную копию; файл, который ядро отклонит, не устанавливается. Если ядро прокси меняется, оно ставится при применении, а ошибки показываются."
 
 msgid "Replace and apply"
 msgstr "Заменить и применить"
@@ -988,7 +988,7 @@ msgid "Where mihomo's resolver listens. Default: 1053."
 msgstr "Где слушает резолвер mihomo. По умолчанию: 1053."
 
 msgid "The controller address and secret in config.yaml take precedence. Used as the fallback and when the wizard generates a config. Default: 9090."
-msgstr "Используется панелью и сторожем. По умолчанию: 9090."
+msgstr "Адрес контроллера и secret в config.yaml имеют приоритет. Используется как запасной вариант и при генерации конфига мастером. По умолчанию: 9090."
 
 msgid "Must match <code>routing-mark</code> in config.yaml, or mihomo's own traffic loops back into itself. Default: 2."
 msgstr "Должна совпадать с <code>routing-mark</code> в config.yaml, иначе собственный трафик mihomo зациклится. По умолчанию: 2."
@@ -1779,3 +1779,9 @@ msgstr "Ядро переключено, но конфигурацию прим�
 
 msgid "The configuration could not be applied."
 msgstr "Не удалось применить конфигурацию."
+
+msgid "The core was switched and the configuration was installed, but the core did not restart."
+msgstr "Ядро переключено, конфигурация установлена, но ядро не перезапустилось."
+
+msgid "The configuration was installed, but the core did not restart."
+msgstr "Конфигурация установлена, но ядро не перезапустилось."

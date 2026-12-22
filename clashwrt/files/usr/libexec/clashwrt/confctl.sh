@@ -218,6 +218,10 @@ do_validate() {
 	die "configuration is not valid"
 }
 
+do_discard() {
+	rm -f "$STAGING"
+}
+
 # Asks the running mihomo to load config.yaml again (PUT /configs), with the
 # controller address and secret of the file now installed -- which the old
 # process still listens on unless this very change moved them, in which case
@@ -459,6 +463,7 @@ case "${1:-}" in
 	export)   do_export ;;
 	import)   do_import ;;
 	validate) do_validate ;;
+	discard)  do_discard ;;
 	apply)    do_apply ;;
 	backups)  do_backups ;;
 	restore)  do_restore "${2:-}" ;;
@@ -472,5 +477,5 @@ case "${1:-}" in
 		[ -f "$2" ] && [ ! -L "$2" ] || die "no such file: $2"
 		validate_file "$2" || exit 1
 		;;
-	*) echo "usage: $0 read|validate|apply|backups|restore <name>|delete-backup <name>|rename-backup <old> <new>|export|import|subfetch <url>" >&2; exit 1 ;;
+	*) echo "usage: $0 read|validate|discard|apply|backups|restore <name>|delete-backup <name>|rename-backup <old> <new>|export|import|subfetch <url>" >&2; exit 1 ;;
 esac

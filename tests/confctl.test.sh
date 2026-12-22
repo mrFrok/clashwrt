@@ -89,6 +89,12 @@ rc=$?
 eq "the installed config is unchanged" "$before" "$(cat "$CONF")"
 eq "no backup was added for a refused config" "$nbefore" "$(manifest_count)"
 
+# discard removes a staged candidate without touching the installed config
+printf 'mode: rule # discarded\n' > /tmp/clashwrt-staging
+out="$(sh "$C" discard 2>&1)" || fail "discard: $out"
+[ ! -e /tmp/clashwrt-staging ] && pass "discard removes a staged config" || fail "discard removes a staged config"
+eq "discard leaves the installed config unchanged" "$before" "$(cat "$CONF")"
+
 # backups lists config-* files, never the manifest
 out="$(sh "$C" backups 2>&1)"
 case "$out" in *config-kept.yaml*) pass "backups lists user-visible backups" ;; *) fail "backups lists user-visible backups ($out)" ;; esac

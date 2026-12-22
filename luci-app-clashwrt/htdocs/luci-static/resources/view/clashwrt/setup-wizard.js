@@ -151,6 +151,7 @@ return view.extend({
 		var hasCfg = cfgText.trim().length > 0;
 		var a = this.readAnswers(cfg, hasCfg);
 		var previewKind = '';
+		var preparedMode = null;
 		var out = E('div');
 		var preview = E('textarea', {
 			'style': 'width:100%;min-height:40vh;font-family:monospace;font-size:12px;white-space:pre;overflow-x:auto',
@@ -293,7 +294,10 @@ return view.extend({
 			var locM = whereText.match(/^location:\s*(\S+)/m);
 			if (coreM && (coreM[1] === 'mihomo' || coreM[1] === 'meow')) coreState.type = coreM[1];
 			if (profM && ['tiny-upx', 'tiny', 'lightweight', 'full'].indexOf(profM[1]) >= 0) coreState.profile = profM[1];
-			if (locM) coreState.present = locM[1] !== 'none';
+			if (locM) {
+				var locLine = (whereText.match(/^location:\s*(.*)$/m) || [])[1] || '';
+				coreState.present = locM[1] !== 'none' && !/^ram\s+0K\b/.test(locLine);
+			}
 		}
 		var showMeow = meowSupported || curCoreType === 'meow';
 		var coreSel = E('select', { 'class': 'cbi-input-select' }, [
@@ -536,21 +540,32 @@ return view.extend({
 				return uci.load('clashwrt').then(function () { return true; });
 			});
 		}
+		function discardStaged() {
+			return fs.exec(shared.CONFCTL, ['discard']).catch(function () {});
+		}
 		function applyNow(switched) {
 			return fs.exec(shared.CONFCTL, ['apply']).then(function (r) {
-				if (r.code !== 0) throw {
-					msg: switched ? _('The core was switched, but the configuration could not be applied.')
-						: _('The configuration could not be applied.'),
-					raw: (r.stdout || '') + (r.stderr || '')
-				};
+				if (r.code !== 0) {
+					var raw = (r.stdout || '') + (r.stderr || '');
+					var installed = /^installed /m.test(r.stdout || '');
+					var msg;
+					if (installed)
+						msg = switched ? _('The core was switched and the configuration was installed, but the core did not restart.')
+							: _('The configuration was installed, but the core did not restart.');
+					else
+						msg = switched ? _('The core was switched, but the configuration could not be applied.')
+							: _('The configuration could not be applied.');
+					throw { msg: msg, raw: raw };
+				}
 				return (r.stdout || '') + (r.stderr || '');
 			});
 		}
-		function applyStaged(log, text) {
-			/* check with the working core before replacing it, so a rejected
-			 * file cannot leave the router on a different core */
-			if (coreState.present && coreChanged()) {
-				return fs.write(shared.STAGING, text)
+		function applyStaged(log, text, commit) {
+			var chain;
+			/* check with the working core before switching it, so a rejected
+			 * file cannot leave the router on a different core or save answers */
+			if (coreState.present) {
+				chain = fs.write(shared.STAGING, text)
 					.then(function () { return fs.exec(shared.CONFCTL, ['validate']); })
 					.then(function (r) {
 						if (r.code !== 0)
@@ -558,10 +573,19 @@ return view.extend({
 								raw: (r.stdout || '') + (r.stderr || '') };
 						return switchCore(log);
 					})
-					.then(applyNow);
+					.then(function (switched) {
+						return Promise.resolve(commit ? commit() : null)
+							.then(function () { return applyNow(switched); });
+					});
+			} else {
+				chain = switchCore(log).then(function (switched) {
+					return fs.write(shared.STAGING, text)
+						.then(function () { return commit ? commit() : null; })
+						.then(function () { return applyNow(switched); });
+				});
 			}
-			return switchCore(log).then(function (switched) {
-				return fs.write(shared.STAGING, text).then(function () { return applyNow(switched); });
+			return chain.catch(function (e) {
+				return discardStaged().then(function () { throw e; });
 			});
 		}
 		function collect() {
@@ -598,7 +622,7 @@ return view.extend({
 				: gen.DNS_PRESETS[ans.dnsPreset].servers;
 
 			return {
-				mode: uciGet('mode', 'redirect_tun'),
+				mode: preparedMode || uciGet('mode', 'redirect_tun'),
 				tproxyPort: uciGet('tproxy_port', 7894),
 				redirPort: uciGet('redir_port', 7893),
 				tunDevice: uciGet('tun_device', 'clash-tun'),
@@ -733,8 +757,7 @@ return view.extend({
 								if (coreSel.value === 'mihomo' && modeSel.value === 'auto_redirect') modeSel.value = 'auto';
 								ans = collect();
 								var text = gen.generate(buildOptions(ans));
-								saveAnswers(ans)
-									.then(function () { return applyStaged(null, text); })
+								applyStaged(null, text, function () { return saveAnswers(ans); })
 									.then(function (text) { shared.say(out, true, text); })
 									.catch(function (e) {
 										shared.say(out, false, e && e.msg ? e.msg + (e.raw ? '\n' + e.raw : '')
@@ -873,24 +896,19 @@ return view.extend({
 		 * picked here, or later in Settings, is used as it is. */
 		function pickMode(log) {
 			var want = modeSel.value;
-			if (want !== 'auto') {
-				uci.set('clashwrt', 'config', 'mode', want);
-				return Promise.resolve();
-			}
+			if (want !== 'auto')
+				return Promise.resolve({ mode: want, modeAuto: null });
 			var known = uci.get('clashwrt', 'config', 'mode_auto');
-			if (known) {
-				uci.set('clashwrt', 'config', 'mode', known);
-				return Promise.resolve();
-			}
+			if (known)
+				return Promise.resolve({ mode: known, modeAuto: null });
 			log(_('Testing how this router can intercept traffic…'));
 			return fs.exec(shared.FW, ['selftest']).catch(function () { return null; }).then(function (r) {
 				var ok = r && r.code === 0 && /Recommended mode: tproxy/.test(r.stdout || '');
 				/* no answer at all (no socat): not kept, so it is asked again */
 				var sure = r && (r.code === 0 || r.code === 1);
 				var m = ok ? 'tproxy' : 'redirect_tun';
-				uci.set('clashwrt', 'config', 'mode', m);
-				if (sure) uci.set('clashwrt', 'config', 'mode_auto', m);
 				log(ok ? _('TPROXY works here: using it.') : _('Using the mode that works on every router.'));
+				return { mode: m, modeAuto: sure ? m : null };
 			});
 		}
 
@@ -936,13 +954,23 @@ return view.extend({
 			btn.disabled = true;
 			dom.content(mainOut, lines);
 			if (coreSel.value === 'mihomo' && modeSel.value === 'auto_redirect') modeSel.value = 'auto';
+			var pickedMode = null;
 			pickMode(log)
-				/* the country list may still be on its way from the subscription */
-				.then(function () { return aiCb.checked ? scanCountries(false) : null; })
-				.then(function () { ans = collect(); log(_('Saving your answers…')); return saveAnswers(ans); })
+				.then(function (picked) {
+					pickedMode = picked;
+					preparedMode = picked.mode;
+					/* the country list may still be on its way from the subscription */
+					return aiCb.checked ? scanCountries(false) : null;
+				})
 				.then(function () {
+					ans = collect();
 					log(_('Writing and checking the configuration…'));
-					return applyStaged(log, gen.generate(buildOptions(ans)));
+					return applyStaged(log, gen.generate(buildOptions(ans)), function () {
+						log(_('Saving your answers…'));
+						uci.set('clashwrt', 'config', 'mode', pickedMode.mode);
+						if (pickedMode.modeAuto) uci.set('clashwrt', 'config', 'mode_auto', pickedMode.modeAuto);
+						return saveAnswers(ans);
+					});
 				})
 				.then(function () { log(_('Starting the VPN…')); return power1('core'); })
 				.then(function () { return power1('svc'); })
@@ -965,7 +993,8 @@ return view.extend({
 				})
 				.then(function () { hasCfg = true; cfg.generatedByUs = true; placeholder = false; showBanner('uci'); syncQuick(); })
 				.catch(function (e) {
-					fail((e && e.msg) || _('Something went wrong.'), (e && e.raw) || (e && e.message) || String(e));
+					fail((e && e.msg) || _('Something went wrong.'),
+						(e && (e.raw || e.message || ((e.stdout || '') + (e.stderr || ''))) ) || '');
 				})
 				.finally(function () { btn.disabled = false; });
 		}

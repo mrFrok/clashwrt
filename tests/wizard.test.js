@@ -66,11 +66,14 @@ var gen = L.gen();
 var modals = [];
 var calls = [];
 var failCore = false;
+var failValidate = false;
 var fsStub = {
 	exec: function (cmd, args) {
 		calls.push(args || []);
 		if (failCore && args && args[0] === 'core-use')
 			return Promise.resolve({ code: 1, stderr: 'core download failed' });
+		if (failValidate && args && args[0] === 'validate')
+			return Promise.resolve({ code: 1, stderr: 'invalid config' });
 		if (args && args[0] === 'subfetch')
 			return Promise.resolve({ code: 0, stdout: SUB });
 		return Promise.resolve({ code: 0, stdout: '' });
@@ -231,7 +234,8 @@ setTimeout(function () {
 
 	/* a missing core is installed even when UCI already names the same core,
 	 * and a failed install writes no config and reports the reason */
-	store.config = { core_type: 'meow', core_profile: 'full' };
+	store.config = { core_type: 'meow', core_profile: 'full', mode: 'redirect_tun', mode_auto: 'tproxy' };
+	var beforeWizard = JSON.stringify(store.wizard || {});
 	calls.length = 0;
 	written = '';
 	failCore = true;
@@ -247,9 +251,41 @@ setTimeout(function () {
 				'the missing core is installed');
 			assert.ok(!calls.some(function (a) { return a[0] === 'apply'; }), 'no config is applied');
 			assert.strictEqual(written, '', 'no config is staged');
+			assert.strictEqual(store.config.mode, 'redirect_tun', 'mode is not committed on failure');
+			assert.strictEqual(JSON.stringify(store.wizard || {}), beforeWizard, 'wizard answers are not committed on failure');
 			assert.ok(/Something went wrong\./.test(page2.text()) && /core download failed/.test(page2.text()),
 				page2.text().slice(-400));
 		});
-		console.log(n + ' wizard tests passed');
+
+		/* a present core whose config is rejected keeps UCI untouched and
+		 * discards the staged file */
+		failCore = false; failValidate = true;
+		store.config = { core_type: 'mihomo', core_profile: '', mode: 'redirect_tun', mode_auto: 'tproxy' };
+		var beforeWizard3 = JSON.stringify(store.wizard || {});
+		calls.length = 0;
+		written = '';
+		var page3 = view.render([ null, { code: 0, stdout: '# Placeholder written by the clashwrt installer.\nmode: rule\n' },
+			{ code: 0, stdout: 'aarch64_generic' }, { code: 0, stdout: 'core:      mihomo\nlocation:  flash 56000K\n' } ]);
+		var coreSel3 = page3.find(function (e) {
+			return e.tagName === 'select' && e.options.some(function (o) { return o.value === 'meow:full'; });
+		})[0];
+		coreSel3.value = 'meow:full';
+		var box3 = page3.find(function (e) { return e.attrs['aria-describedby'] === 'cw-nodes-err'; })[0];
+		box3.value = 'https://sub.example/x';
+		box3.listeners.input.forEach(function (f) { f({ target: box3 }); });
+		click(btnIn(page3, 'Apply and switch on')[0]);
+		setTimeout(function () {
+			t('a rejected config discards the staged file and leaves UCI and the core alone', function () {
+				assert.ok(calls.some(function (a) { return a[0] === 'validate'; }), 'validate ran');
+				assert.ok(calls.some(function (a) { return a[0] === 'discard'; }), 'staged config discarded');
+				assert.ok(!calls.some(function (a) { return a[0] === 'core-use'; }), 'core not switched');
+				assert.ok(!calls.some(function (a) { return a[0] === 'apply'; }), 'config not applied');
+				assert.strictEqual(store.config.mode, 'redirect_tun', 'mode is not committed on failure');
+				assert.strictEqual(JSON.stringify(store.wizard || {}), beforeWizard3, 'wizard answers are not committed on failure');
+				assert.ok(/configuration was rejected/.test(page3.text()) && /invalid config/.test(page3.text()),
+					page3.text().slice(-400));
+			});
+			console.log(n + ' wizard tests passed');
+		}, 150);
 	}, 150);
 }, 200);
