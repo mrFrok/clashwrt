@@ -223,10 +223,11 @@ function buildStorage() {
 			applyArgs: function (v) { return [ 'core-use' ].concat(v.split(':')); },
 			statusArgs: [ 'core-where' ],
 			fromStatus: function (st) {
-				var profile = st.profile || 'full';
+				var profiles = [ 'tiny-upx', 'tiny', 'lightweight', 'full' ];
+				var profile = profiles.indexOf(st.profile) >= 0 ? st.profile : 'full';
 				return {
 					value: st.core === 'meow' ? 'meow:' + profile : 'mihomo',
-					text: st.core === 'meow' ? 'meow-openwrt ' + (st.profile || '') : 'mihomo'
+					text: st.core === 'meow' ? 'meow-openwrt ' + profile : 'mihomo'
 				};
 			},
 			busyText: _('Downloading the core, this takes a while…'),
@@ -666,7 +667,7 @@ return view.extend({
 		o.default = '1053';
 
 		o = adv(form.Value, 'api_port', _('Mihomo API port'),
-			_('Used by the dashboard and the watchdog. Default: 9090.'));
+			_('The controller address and secret in config.yaml take precedence. Used as the fallback and when the wizard generates a config. Default: 9090.'));
 		o.datatype = 'port';
 		o.default = '9090';
 

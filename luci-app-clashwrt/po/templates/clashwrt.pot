@@ -258,7 +258,7 @@ msgstr ""
 msgid "Replace configuration"
 msgstr ""
 
-msgid "This replaces mihomo's config.yaml. The current one is backed up first, and nothing is installed unless mihomo accepts the new file."
+msgid "This replaces mihomo's config.yaml. The current one is backed up first; a file the core rejects is not installed. A changed proxy core is installed during apply, and failures are reported."
 msgstr ""
 
 msgid "Replace and apply"
@@ -981,7 +981,7 @@ msgstr ""
 msgid "Where mihomo's resolver listens. Default: 1053."
 msgstr ""
 
-msgid "Used by the dashboard and the watchdog. Default: 9090."
+msgid "The controller address and secret in config.yaml take precedence. Used as the fallback and when the wizard generates a config. Default: 9090."
 msgstr ""
 
 msgid "Must match <code>routing-mark</code> in config.yaml, or mihomo's own traffic loops back into itself. Default: 2."
@@ -1763,4 +1763,13 @@ msgid "meow-openwrt is recommended for new installs: it uses less flash and RAM 
 msgstr ""
 
 msgid "meow-openwrt tiny UPX: same as tiny, smallest"
+msgstr ""
+
+msgid "The configuration was rejected; nothing was installed and the core was not switched."
+msgstr ""
+
+msgid "The core was switched, but the configuration could not be applied."
+msgstr ""
+
+msgid "The configuration could not be applied."
 msgstr ""

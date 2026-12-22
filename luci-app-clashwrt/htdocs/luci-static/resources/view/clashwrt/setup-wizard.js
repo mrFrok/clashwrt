@@ -46,7 +46,8 @@ return view.extend({
 		return Promise.all([
 			uci.load('clashwrt'),
 			fs.exec(shared.CONFCTL, ['read']).catch(function () { return null; }),
-			fs.exec(shared.UPDCTL, ['meow-arch']).catch(function () { return { code: 1 }; })
+			fs.exec(shared.UPDCTL, ['meow-arch']).catch(function () { return { code: 1 }; }),
+			fs.exec(shared.UPDCTL, ['core-where']).catch(function () { return { code: 1 }; })
 		]);
 	},
 
@@ -283,6 +284,17 @@ return view.extend({
 		var curCoreType = uci.get('clashwrt', 'config', 'core_type') || 'mihomo';
 		var curCoreProfile = uci.get('clashwrt', 'config', 'core_profile') || 'full';
 		if (['tiny-upx', 'tiny', 'lightweight', 'full'].indexOf(curCoreProfile) < 0) curCoreProfile = 'full';
+		var coreState = { present: true, type: curCoreType, profile: curCoreProfile };
+		var whereRes = data && data[3];
+		if (whereRes && whereRes.code === 0 && (whereRes.stdout || '').trim()) {
+			var whereText = whereRes.stdout || '';
+			var coreM = whereText.match(/^core:\s*(\S+)/m);
+			var profM = whereText.match(/^profile:\s*(\S+)/m);
+			var locM = whereText.match(/^location:\s*(\S+)/m);
+			if (coreM && (coreM[1] === 'mihomo' || coreM[1] === 'meow')) coreState.type = coreM[1];
+			if (profM && ['tiny-upx', 'tiny', 'lightweight', 'full'].indexOf(profM[1]) >= 0) coreState.profile = profM[1];
+			if (locM) coreState.present = locM[1] !== 'none';
+		}
 		var showMeow = meowSupported || curCoreType === 'meow';
 		var coreSel = E('select', { 'class': 'cbi-input-select' }, [
 			E('option', { 'value': 'mihomo' }, [ _('mihomo') ]),
@@ -509,19 +521,47 @@ return view.extend({
 			return { type: p[0], profile: p[1] || '' };
 		}
 		function coreChanged() {
-			var curType = uci.get('clashwrt', 'config', 'core_type') || 'mihomo';
-			var curProfile = uci.get('clashwrt', 'config', 'core_profile') || 'full';
 			var sel = selectedCore();
-			return sel.type !== curType || (sel.type === 'meow' && sel.profile !== curProfile);
+			if (!coreState.present) return true;
+			return sel.type !== coreState.type || (sel.type === 'meow' && sel.profile !== coreState.profile);
 		}
 		function switchCore(log) {
-			if (!coreChanged()) return Promise.resolve();
+			if (!coreChanged()) return Promise.resolve(false);
 			var sel = selectedCore();
 			var args = sel.type === 'meow' ? [ 'core-use', 'meow', sel.profile ] : [ 'core-use', 'mihomo' ];
 			if (log) log(_('Downloading the core, this takes a while…'));
 			return fs.exec(shared.UPDCTL, args).then(function (r) {
 				if (r.code !== 0) throw new Error((r.stdout || '') + (r.stderr || '') || _('No output.'));
-				return uci.load('clashwrt');
+				coreState = { present: true, type: sel.type, profile: sel.type === 'meow' ? sel.profile : '' };
+				return uci.load('clashwrt').then(function () { return true; });
+			});
+		}
+		function applyNow(switched) {
+			return fs.exec(shared.CONFCTL, ['apply']).then(function (r) {
+				if (r.code !== 0) throw {
+					msg: switched ? _('The core was switched, but the configuration could not be applied.')
+						: _('The configuration could not be applied.'),
+					raw: (r.stdout || '') + (r.stderr || '')
+				};
+				return (r.stdout || '') + (r.stderr || '');
+			});
+		}
+		function applyStaged(log, text) {
+			/* check with the working core before replacing it, so a rejected
+			 * file cannot leave the router on a different core */
+			if (coreState.present && coreChanged()) {
+				return fs.write(shared.STAGING, text)
+					.then(function () { return fs.exec(shared.CONFCTL, ['validate']); })
+					.then(function (r) {
+						if (r.code !== 0)
+							throw { msg: _('The configuration was rejected; nothing was installed and the core was not switched.'),
+								raw: (r.stdout || '') + (r.stderr || '') };
+						return switchCore(log);
+					})
+					.then(applyNow);
+			}
+			return switchCore(log).then(function (switched) {
+				return fs.write(shared.STAGING, text).then(function () { return applyNow(switched); });
 			});
 		}
 		function collect() {
@@ -680,7 +720,7 @@ return view.extend({
 					return;
 				}
 				ui.showModal(_('Replace configuration'), [
-					E('p', {}, _('This replaces mihomo\'s config.yaml. The current one is backed up first, and nothing is installed unless mihomo accepts the new file.')),
+					E('p', {}, _('This replaces mihomo\'s config.yaml. The current one is backed up first; a file the core rejects is not installed. A changed proxy core is installed during apply, and failures are reported.')),
 					E('div', { 'class': 'right' }, [
 						E('button', { 'class': 'cbi-button', 'click': ui.hideModal }, _('Cancel')),
 						' ',
@@ -691,16 +731,15 @@ return view.extend({
 								b.disabled = true;
 								dom.content(out, E('em', {}, _('Applying…')));
 								if (coreSel.value === 'mihomo' && modeSel.value === 'auto_redirect') modeSel.value = 'auto';
-								switchCore()
-									.then(function () {
-										ans = collect();
-										var text = gen.generate(buildOptions(ans));
-										return saveAnswers(ans)
-											.then(function () { return fs.write(shared.STAGING, text); })
-											.then(function () { return fs.exec(shared.CONFCTL, ['apply']); })
-											.then(function (res) { shared.say(out, res.code === 0, (res.stdout || '') + (res.stderr || '')); });
+								ans = collect();
+								var text = gen.generate(buildOptions(ans));
+								saveAnswers(ans)
+									.then(function () { return applyStaged(null, text); })
+									.then(function (text) { shared.say(out, true, text); })
+									.catch(function (e) {
+										shared.say(out, false, e && e.msg ? e.msg + (e.raw ? '\n' + e.raw : '')
+											: ((e.stdout || '') + (e.stderr || '') || String((e && e.message) || e)));
 									})
-									.catch(function (e) { shared.say(out, false, (e.stdout || '') + (e.stderr || '') || String(e.message || e)); })
 									.finally(function () { b.disabled = false; });
 							}
 						}, _('Replace and apply'))
@@ -897,18 +936,13 @@ return view.extend({
 			btn.disabled = true;
 			dom.content(mainOut, lines);
 			if (coreSel.value === 'mihomo' && modeSel.value === 'auto_redirect') modeSel.value = 'auto';
-			switchCore(log)
-				.then(function () { return pickMode(log); })
+			pickMode(log)
 				/* the country list may still be on its way from the subscription */
 				.then(function () { return aiCb.checked ? scanCountries(false) : null; })
 				.then(function () { ans = collect(); log(_('Saving your answers…')); return saveAnswers(ans); })
 				.then(function () {
 					log(_('Writing and checking the configuration…'));
-					return fs.write(shared.STAGING, gen.generate(buildOptions(ans)))
-						.then(function () { return fs.exec(shared.CONFCTL, ['apply']); })
-						.then(function (r) {
-							if (r.code !== 0) throw { msg: _('mihomo did not accept the configuration; nothing was changed.'), raw: (r.stdout || '') + (r.stderr || '') };
-						});
+					return applyStaged(log, gen.generate(buildOptions(ans)));
 				})
 				.then(function () { log(_('Starting the VPN…')); return power1('core'); })
 				.then(function () { return power1('svc'); })
@@ -945,7 +979,7 @@ return view.extend({
 				/* replacing a hand-written config is the one thing to ask about */
 				if (hasCfg && !cfg.generatedByUs && !placeholder) {
 					ui.showModal(_('Replace configuration'), [
-						E('p', {}, _('This replaces mihomo\'s config.yaml. The current one is backed up first, and nothing is installed unless mihomo accepts the new file.')),
+						E('p', {}, _('This replaces mihomo\'s config.yaml. The current one is backed up first; a file the core rejects is not installed. A changed proxy core is installed during apply, and failures are reported.')),
 						E('div', { 'class': 'right' }, [
 							E('button', { 'class': 'cbi-button', 'click': ui.hideModal }, _('Cancel')), ' ',
 							E('button', { 'class': 'cbi-button cbi-button-positive', 'click': function () { ui.hideModal(); applyAndStart(b); } },

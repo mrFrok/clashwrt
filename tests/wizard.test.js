@@ -65,9 +65,12 @@ var dom = { content: function (n, k) { n.children = []; if (n.tagName === 'selec
 var gen = L.gen();
 var modals = [];
 var calls = [];
+var failCore = false;
 var fsStub = {
 	exec: function (cmd, args) {
 		calls.push(args || []);
+		if (failCore && args && args[0] === 'core-use')
+			return Promise.resolve({ code: 1, stderr: 'core download failed' });
 		if (args && args[0] === 'subfetch')
 			return Promise.resolve({ code: 0, stdout: SUB });
 		return Promise.resolve({ code: 0, stdout: '' });
@@ -117,10 +120,16 @@ t('the installer placeholder does not pin its old DNS in the wizard', function (
 });
 
 t('a supported fresh install defaults the wizard core to meow full', function () {
+	var shipped = require('fs').readFileSync(require('path').join(__dirname, '..', 'clashwrt', 'files', 'etc', 'config', 'clashwrt'), 'utf8');
+	var defType = (shipped.match(/option core_type '([^']+)'/) || [])[1];
+	var defProfile = (shipped.match(/option core_profile '([^']+)'/) || [])[1];
+	assert.strictEqual(defType, 'meow', 'shipped UCI default core');
+	assert.strictEqual(defProfile, 'full', 'shipped UCI default profile');
 	store.config = store.config || {};
-	store.config.core_type = 'meow';
-	store.config.core_profile = 'full';
-	var p = view.render([ null, { code: 0, stdout: '# Placeholder written by the clashwrt installer.\nmode: rule\n' }, { code: 0, stdout: 'aarch64_generic' } ]);
+	store.config.core_type = defType;
+	store.config.core_profile = defProfile;
+	var p = view.render([ null, { code: 0, stdout: '# Placeholder written by the clashwrt installer.\nmode: rule\n' }, { code: 0, stdout: 'aarch64_generic' },
+		{ code: 0, stdout: 'core:      mihomo\nlocation:  none\n' } ]);
 	var sel = p.find(function (e) {
 		return e.tagName === 'select' && e.options.some(function (o) { return o.value === 'meow:full'; });
 	})[0];
@@ -141,7 +150,8 @@ t('an unsupported platform hides the meow core choices', function () {
 var page = view.render([ null, { code: 0, stdout: '# Placeholder written by the clashwrt installer.\nmode: rule\n' }, { code: 0, stdout: 'aarch64_generic' } ]);
 var steps = page.find(function (e) { return e.attrs['data-step']; });
 var shown = function () { return steps.filter(function (s) { return s.style.display !== 'none'; }).map(function (s) { return s.attrs['data-step']; }); };
-var btn = function (label) { return page.find(function (e) { return e.tagName === 'button' && e.text() === label; }); };
+var btnIn = function (pg, label) { return pg.find(function (e) { return e.tagName === 'button' && e.text() === label; }); };
+var btn = function (label) { return btnIn(page, label); };
 var click = function (b) { b.listeners.click.forEach(function (f) { f({ preventDefault: function () {}, target: b, currentTarget: b }); }); };
 
 t('three steps, the first shown', function () {
@@ -189,9 +199,13 @@ coreSel.value = 'meow:full';
 click(btn('Next')[1]);
 click(btn('Apply and switch on')[0]);
 setTimeout(function () {
-	t('Apply and switch on: switches core, tests the mode once, applies, switches on, checks', function () {
-		assert.ok(calls.some(function (a) { return a[0] === 'core-use' && a[1] === 'meow' && a[2] === 'full'; }),
-			'the selected core is installed');
+	t('Apply and switch on: checks config, switches core, tests the mode once, applies, switches on, checks', function () {
+		var vi = calls.findIndex(function (a) { return a[0] === 'validate'; });
+		var ci = calls.findIndex(function (a) { return a[0] === 'core-use' && a[1] === 'meow' && a[2] === 'full'; });
+		var ai = calls.findIndex(function (a) { return a[0] === 'apply'; });
+		assert.ok(ci >= 0, 'the selected core is installed');
+		assert.ok(vi >= 0 && vi < ci, 'the config is validated before switching the core');
+		assert.ok(ai >= 0 && ci < ai, 'and applied after the core switch');
 		/* the stand-in selftest says nothing about TPROXY: the safe mode, kept */
 		assert.strictEqual(store.config.mode_auto, 'redirect_tun');
 		assert.strictEqual(store.config.mode, 'redirect_tun');
@@ -214,5 +228,28 @@ setTimeout(function () {
 		var preview = page.find(function (e) { return e.tagName === 'textarea' && /^# Generated/.test(e.value); })[0];
 		assert.strictEqual(gen.parseConfig(preview.value).aiCountry, 'NL');
 	});
-	console.log(n + ' wizard tests passed');
+
+	/* a missing core is installed even when UCI already names the same core,
+	 * and a failed install writes no config and reports the reason */
+	store.config = { core_type: 'meow', core_profile: 'full' };
+	calls.length = 0;
+	written = '';
+	failCore = true;
+	var page2 = view.render([ null, { code: 0, stdout: '# Placeholder written by the clashwrt installer.\nmode: rule\n' },
+		{ code: 0, stdout: 'aarch64_generic' }, { code: 0, stdout: 'core:      mihomo\nlocation:  none\n' } ]);
+	var box2 = page2.find(function (e) { return e.attrs['aria-describedby'] === 'cw-nodes-err'; })[0];
+	box2.value = 'https://sub.example/x';
+	box2.listeners.input.forEach(function (f) { f({ target: box2 }); });
+	click(btnIn(page2, 'Apply and switch on')[0]);
+	setTimeout(function () {
+		t('a missing core is installed despite matching UCI, and a failed install is reported', function () {
+			assert.ok(calls.some(function (a) { return a[0] === 'core-use' && a[1] === 'meow' && a[2] === 'full'; }),
+				'the missing core is installed');
+			assert.ok(!calls.some(function (a) { return a[0] === 'apply'; }), 'no config is applied');
+			assert.strictEqual(written, '', 'no config is staged');
+			assert.ok(/Something went wrong\./.test(page2.text()) && /core download failed/.test(page2.text()),
+				page2.text().slice(-400));
+		});
+		console.log(n + ' wizard tests passed');
+	}, 150);
 }, 200);

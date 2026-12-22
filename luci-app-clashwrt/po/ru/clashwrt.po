@@ -264,7 +264,7 @@ msgstr "Сгенерировать"
 msgid "Replace configuration"
 msgstr "Заменить конфигурацию"
 
-msgid "This replaces mihomo's config.yaml. The current one is backed up first, and nothing is installed unless mihomo accepts the new file."
+msgid "This replaces mihomo's config.yaml. The current one is backed up first; a file the core rejects is not installed. A changed proxy core is installed during apply, and failures are reported."
 msgstr "Это заменит config.yaml mihomo. Текущий файл сначала копируется в резерв, и ничего не устанавливается, пока mihomo не примет новый."
 
 msgid "Replace and apply"
@@ -987,7 +987,7 @@ msgstr "Оставьте пустым, чтобы взять <code>redir-port</c
 msgid "Where mihomo's resolver listens. Default: 1053."
 msgstr "Где слушает резолвер mihomo. По умолчанию: 1053."
 
-msgid "Used by the dashboard and the watchdog. Default: 9090."
+msgid "The controller address and secret in config.yaml take precedence. Used as the fallback and when the wizard generates a config. Default: 9090."
 msgstr "Используется панелью и сторожем. По умолчанию: 9090."
 
 msgid "Must match <code>routing-mark</code> in config.yaml, or mihomo's own traffic loops back into itself. Default: 2."
@@ -1770,3 +1770,12 @@ msgstr "meow-openwrt рекомендуется для новых установ
 
 msgid "meow-openwrt tiny UPX: same as tiny, smallest"
 msgstr "meow-openwrt tiny UPX: как tiny, самая маленькая"
+
+msgid "The configuration was rejected; nothing was installed and the core was not switched."
+msgstr "Конфигурация отклонена; ничего не установлено, ядро не переключалось."
+
+msgid "The core was switched, but the configuration could not be applied."
+msgstr "Ядро переключено, но конфигурацию применить не удалось."
+
+msgid "The configuration could not be applied."
+msgstr "Не удалось применить конфигурацию."
