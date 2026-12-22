@@ -475,7 +475,6 @@ build_bypass() {
 	# addresses, the WAN one included, which bypass_net does not list.
 	nb add rule $TABLE mangle ct direction reply ct status dnat return
 	nb add rule $TABLE mangle fib daddr type { local, broadcast, anycast, multicast } return
-	build_bypass_marks mangle
 
 	local ports
 	ports="$(mihomo_ports)"
@@ -520,6 +519,10 @@ build_bypass() {
 	# QUIC carries HTTP/3 over UDP/443. Rejecting it makes browsers fall back
 	# to TCP, which the proxy carries more reliably where UDP is throttled.
 	[ "$block_quic" = 1 ] && nb add rule $TABLE mangle meta l4proto udp udp dport 443 reject
+
+	# Explicit bypass settings stay after the leak-protection rejects: a
+	# bypassed mark/DSCP/port must not let DoT, DoH or QUIC out direct.
+	build_bypass_marks mangle
 
 	# Send LAN DNS at mihomo's resolver instead of whatever the client asked
 	# for. Off by default: most setups already point dnsmasq at mihomo.
@@ -590,13 +593,14 @@ fake_ip_net() {
 	a="${r%/*}"; p="${r#*/}"
 	case "$p" in ''|*[!0-9]*) return 0 ;; esac
 	[ "$p" -le 32 ] || return 0
+	[ "$p" -eq 0 ] && { echo "0.0.0.0/0"; return 0; }
 	echo "$a" | grep -qE '^([0-9]{1,3}\.){3}[0-9]{1,3}$' || return 0
 	# no leading zeros: the shell would read them as octal
 	a="$(echo "$a" | sed 's/\(^\|\.\)0*\([0-9]\)/\1\2/g')"
 	o1="${a%%.*}"; a="${a#*.}"; o2="${a%%.*}"; a="${a#*.}"; o3="${a%%.*}"; o4="${a#*.}"
 	[ "$o1" -le 255 ] && [ "$o2" -le 255 ] && [ "$o3" -le 255 ] && [ "$o4" -le 255 ] || return 0
-	a=$(( ((o1 << 24) | (o2 << 16) | (o3 << 8) | o4) & ((0xffffffff << (32 - p)) & 0xffffffff) ))
-	[ "$p" -eq 0 ] && a=0
+	a=$(( (o1 << 24) | (o2 << 16) | (o3 << 8) | o4 ))
+	[ "$p" -eq 32 ] || a=$(( (a >> (32 - p)) << (32 - p) ))
 	echo "$(( (a >> 24) & 255 )).$(( (a >> 16) & 255 )).$(( (a >> 8) & 255 )).$(( a & 255 ))/$p"
 }
 
@@ -649,8 +653,10 @@ build_router() {
 		return 0
 	fi
 
-	local nets users u uid cg
-	nb add chain $TABLE router "{ type route hook output priority mangle ; }"
+	local nets users u uid cg seen=""
+	# Same hook as fw4's own mangle_output; one priority later so marks set
+	# by packages there (mwan3, QoS) are visible to the bypass rules.
+	nb add chain $TABLE router "{ type route hook output priority mangle + 1 ; }"
 	nb add rule $TABLE router meta mark "$self_mark" return
 	nb add rule $TABLE router meta nfproto != ipv4 return
 	nb add rule $TABLE router meta l4proto != { tcp, udp } return
@@ -687,12 +693,16 @@ build_router() {
 	for cg in $router_bypass_cgroup; do
 		cg="${cg#/}"; cg="${cg%/}"
 		case "$cg" in */*) ;; *) cg="services/$cg" ;; esac
+		case " $seen " in *" $cg "*) continue ;; esac
+		seen="$seen $cg"
 		[ -d "$CGROUP_ROOT/$cg" ] || continue
 		nb add rule $TABLE router socket cgroupv2 level "$(echo "$cg" | awk -F/ '{ print NF }')" "\"$cg\"" return
 	done
 	# nft keeps the cgroup it found now, not the name: remembered, so that
-	# do_check can tell when a service has started or been restarted since
-	mkdir -p "$RUNDIR" 2>/dev/null && router_cgroup_state > "$RUNDIR/router-cgroups"
+	# do_check can tell when a service has started or been restarted since.
+	# Empty when no nft_socket rule was emitted: then there is nothing to watch.
+	cg="$(router_cgroup_state)"
+	[ -n "$cg" ] && mkdir -p "$RUNDIR" 2>/dev/null && echo "$cg" > "$RUNDIR/router-cgroups"
 
 	case "$set_mode" in
 		exclude) nb add rule $TABLE router ip daddr @bypass4 return ;;
@@ -715,11 +725,13 @@ build_leak6() {
 # LAN. It exists even when empty: its presence is what the rest of ClashWrt
 # reads as "the proxy rules are loaded".
 apply_nft_core() {
+	rm -f "$RUNDIR/router-cgroups"
 	NFT_BATCH="$(mktemp /tmp/clashwrt-nft.XXXXXX)" || die "cannot create a temporary file"
 	nb add table $TABLE
 	nb delete table $TABLE
 	nb add table $TABLE
 	[ "$router_proxy" = 1 ] && log "router_proxy does nothing in mode auto_redirect: the core captures by itself there"
+	[ -n "$bypass_mark$bypass_dscp$bypass_port" ] && log "bypass_mark/bypass_dscp/bypass_port do nothing in mode auto_redirect: the core captures by itself there"
 	build_leak6
 	[ "$block_quic" = 1 ] && {
 		nb add chain $TABLE quic "{ type filter hook forward priority filter - 5 ; }"
@@ -772,8 +784,9 @@ apply_nft() {
 	[ -n "$set_keep" ] && nb add element $TABLE bypass4 "{ $set_keep }"
 	[ -n "$doh_keep" ] && nb add element $TABLE doh4 "{ $doh_keep }"
 
-	# priority mangle(-150) so we see packets before conntrack/dstnat decide
-	nb add chain $TABLE mangle "{ type filter hook prerouting priority mangle ; }"
+	# priority mangle + 1 so fw4's same-priority mangle chains have already
+	# set their marks and the bypass rules can see them; still before dstnat
+	nb add chain $TABLE mangle "{ type filter hook prerouting priority mangle + 1 ; }"
 	build_bypass
 	build_router
 
@@ -1613,7 +1626,7 @@ do_reload() {
 }
 
 do_flush_quiet() {
-	rm -f "$SIGFILE"
+	rm -f "$SIGFILE" "$RUNDIR/router-cgroups"
 	nft delete table $TABLE 2>/dev/null
 	flush_rules
 	# whatever the mode is now: the file asks the core to capture
@@ -1707,11 +1720,15 @@ do_check() {
 
 	nft_has_table "$TABLE" || { log "nft table missing, re-applying"; do_apply; exit 0; }
 
-	if [ -e "$RUNDIR/router-cgroups" ] &&
-		[ "$(router_cgroup_state)" != "$(cat "$RUNDIR/router-cgroups")" ]; then
-		log "a service bypassed by router_bypass_cgroup has (re)started, re-applying"
-		do_apply
-		exit 0
+	if [ "$router_proxy" = 1 ] && mode_needs_tun; then
+		if [ -e "$RUNDIR/router-cgroups" ] &&
+			[ "$(router_cgroup_state)" != "$(cat "$RUNDIR/router-cgroups")" ]; then
+			log "a service bypassed by router_bypass_cgroup has (re)started, re-applying"
+			do_apply
+			exit 0
+		fi
+	else
+		rm -f "$RUNDIR/router-cgroups"
 	fi
 
 	if [ "$mode" = auto_redirect ]; then

@@ -360,6 +360,12 @@ tick() {
 		return 0
 	fi
 
+	# A restarted router_bypass_cgroup service gets a new cgroup inode, so
+	# the loaded nft rule stops matching it. fw.sh check notices and reapplies.
+	if [ ! -e "$FLAG" ] && [ -e "$RUNDIR/router-cgroups" ]; then
+		"$FW" check >/dev/null 2>&1
+	fi
+
 	if [ -e "$FLAG" ]; then
 		if [ "$ST" != "bypassed" ]; then
 			BYP_TS="$t"; OKS=0

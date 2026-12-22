@@ -38,7 +38,7 @@ probe_wan() { [ "$WAN" = up ]; }
 retest_groups() { RETESTS=$((RETESTS + 1)); [ -z "$PX_AFTER" ] || PX="$PX_AFTER"; }
 
 reset() {
-	rm -f "$FLAG" "$FW_LOG"
+	rm -f "$FLAG" "$FW_LOG" "$RUNDIR/router-cgroups"
 	ST=ok; ST_WHY=""; FAILS=0; OKS=0; HOLD_CUR=120; FLAPS=0; BYP_TS=0; LAST_RESTORE=0
 	GRACE_UNTIL=0; T_NOW=1000; PX=fail; WAN=up; RETESTS=0; PX_AFTER=""; LAST_RETEST=-1000
 	enabled=1; FAIL_N=3; OK_N=3; HOLD=120; HOLD_MAX=900; INTERVAL=20; FAST=5
@@ -132,6 +132,11 @@ T_NOW=1150; tick
 eq "bypass: not again within a minute" "1" "$RETESTS"
 T_NOW=1200; tick
 eq "bypass: again after a minute" "2" "$RETESTS"
+
+# router_bypass_cgroup state present: fw.sh check is asked to refresh it
+reset; : > "$RUNDIR/router-cgroups"; PX=ok
+tick
+eq "router cgroup state triggers fw check" "check," "$(fwcalls)"
 
 # the groups the retest times, with their own URLs
 CONF="$TMP/conf.yaml"

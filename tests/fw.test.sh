@@ -17,11 +17,13 @@ X
 chmod +x "$TMP/bin/nft"
 export PATH="$TMP/bin:$PATH" NFT_BATCH_COPY="$TMP/batch" CLASHWRT_TEST=1 \
 	CLASHWRT_FUNCTIONS="$T/shim/functions.sh" CLASHWRT_NETWORK="$T/shim/network.sh" \
-	CLASHWRT_LIBEXEC="$T/../clashwrt/files/usr/libexec/clashwrt"
+	CLASHWRT_LIBEXEC="$T/../clashwrt/files/usr/libexec/clashwrt" \
+	CLASHWRT_RUNDIR="$TMP/run"
+mkdir -p "$TMP/run"
 
 # shellcheck source=/dev/null
 . "$FWSH"
-log() { :; }
+log() { printf '%s\n' "$*" >> "$TMP/log"; }
 
 TABLE="inet clashwrt"; self_mark=2; lan_device=br-lan; set_mode=off; mode=tun
 resolve_devices
@@ -91,6 +93,26 @@ printf "dns:\n  enhanced-mode: fake-ip\n" > "$MIHOMO_CONF"
 apply_nft
 grep -q "mangle tcp dport { 3389,5000-5100 } ip daddr != 198.18.0.0/16 return" "$TMP/batch" && pass "bypass_port leaves fake-ip addresses to the proxy" || fail "bypass_port leaves fake-ip addresses to the proxy"
 bypass_port=""
+apply_nft
+grep -q 'add chain inet clashwrt mangle { type filter hook prerouting priority mangle + 1 ; }' "$TMP/batch" && pass "mangle chain runs after fw4's same-priority marks" || fail "mangle chain runs after fw4's same-priority marks"
+
+# leak protections reject before the explicit bypass rules
+printf "dns:\n  enhanced-mode: redir-host\n" > "$MIHOMO_CONF"
+block_dot=1; block_doh=1; block_quic=1
+bypass_mark="7"; bypass_dscp="4"; bypass_port="853 udp:443 22"
+apply_nft
+line_of() { awk -v s="$1" 'index($0, s) { print NR; exit }' "$TMP/batch"; }
+dot="$(line_of 'th dport 853 reject')"
+doh="$(line_of '@doh4 meta l4proto { tcp, udp } th dport 443 reject')"
+quic="$(line_of 'meta l4proto udp udp dport 443 reject')"
+bm="$(line_of 'mangle meta mark 7 return')"
+bd="$(line_of 'mangle ip dscp { 4 } return')"
+bp="$(line_of 'mangle udp dport { 853,443,22 } return')"
+[ -n "$dot" ] && [ -n "$doh" ] && [ -n "$quic" ] && [ -n "$bm" ] && [ -n "$bd" ] && [ -n "$bp" ] &&
+	[ "$dot" -lt "$bm" ] && [ "$doh" -lt "$bm" ] && [ "$quic" -lt "$bm" ] &&
+	[ "$dot" -lt "$bd" ] && [ "$quic" -lt "$bp" ] &&
+	pass "bypass_* comes after the DNS/QUIC rejects" || fail "bypass_* comes after the DNS/QUIC rejects ($dot $doh $quic $bm $bd $bp)"
+block_dot=0; block_doh=0; block_quic=0; bypass_mark=""; bypass_dscp=""; bypass_port=""
 
 # the router's own traffic
 router_proxy=0
@@ -100,7 +122,7 @@ router_proxy=1; mode=tproxy; tproxy_port=7894
 apply_nft
 grep -q "clashwrt router" "$TMP/batch" && fail "router_proxy without a tun: no chain" || pass "router_proxy without a tun: no chain"
 mode=tun
-mkdir -p "$TMP/cg/services/tailscale"
+mkdir -p "$TMP/cg/services/tailscale" "$TMP/cg/services/mihomo"
 printf "root:x:0:0:root:/root:/bin/ash\ndnsmasq:x:453:453:dnsmasq:/var/run/dnsmasq:/bin/false\n" > "$TMP/passwd"
 CGROUP_ROOT="$TMP/cg"; CLASHWRT_PASSWD="$TMP/passwd"
 # without the kernel module for it, no cgroup rule at all (nft would refuse the lot)
@@ -109,16 +131,18 @@ router_bypass_cgroup="tailscale"
 apply_nft
 grep -q "cgroupv2" "$TMP/batch" && fail "no nft_socket: cgroups are left out" || pass "no nft_socket: cgroups are left out"
 grep -qx "add rule inet clashwrt router meta mark set 3" "$TMP/batch" && pass "no nft_socket: the rest is still built" || fail "no nft_socket: the rest is still built"
+[ ! -e "$RUNDIR/router-cgroups" ] && pass "no nft_socket: no cgroup state to watch" || fail "no nft_socket: no cgroup state to watch"
 mkdir -p "$TMP/sysmod/nft_socket"; SYSMODULE="$TMP/sysmod"
-router_bypass_user="dnsmasq 123 nosuchuser d.smasq"; router_bypass_cgroup="/services/tailscale/ notrunning"
+router_bypass_user="dnsmasq 123 nosuchuser d.smasq"; router_bypass_cgroup="/services/tailscale/ notrunning mihomo"
 bypass_net="10.0.0.0/8 192.168.0.0/16"
 apply_nft
-grep -q "add chain inet clashwrt router { type route hook output priority mangle ; }" "$TMP/batch" && pass "router chain on the output hook, type route" || fail "router chain on the output hook, type route"
+grep -q "add chain inet clashwrt router { type route hook output priority mangle + 1 ; }" "$TMP/batch" && pass "router chain on the output hook, type route" || fail "router chain on the output hook, type route"
 grep -q "router meta mark 2 return" "$TMP/batch" && pass "mihomo's own sockets are left alone" || fail "mihomo's own sockets are left alone"
 grep -q "router ip daddr { 10.0.0.0/8,192.168.0.0/16 } return" "$TMP/batch" && pass "bypass_net applies to the router" || fail "bypass_net applies to the router"
 grep -q "router meta skuid { 453,123 } return" "$TMP/batch" && pass "users by name and by number, unknown ones dropped" || fail "users by name and by number, unknown ones dropped"
 grep -q "router socket cgroupv2 level 2 \"services/tailscale\" return" "$TMP/batch" && pass "a running service is bypassed" || fail "a running service is bypassed"
 grep -q "notrunning" "$TMP/batch" && fail "a service without a cgroup is skipped" || pass "a service without a cgroup is skipped"
+eq "mihomo is listed once even if configured" "1" "$(grep -c 'router socket cgroupv2 level 2 "services/mihomo" return' "$TMP/batch")"
 grep -qx "add rule inet clashwrt router meta mark set 3" "$TMP/batch" && pass "what is left goes to the tun" || fail "what is left goes to the tun"
 grep -q "router udp sport 68 udp dport 67 return" "$TMP/batch" && pass "the router DHCP client is left alone" || fail "the router DHCP client is left alone"
 RUNDIR="$TMP/run"; mkdir -p "$RUNDIR" "$TMP/cg/services/mihomo"
@@ -131,7 +155,17 @@ printf "dns:\n  enhanced-mode: fake-ip\n  fake-ip-range: 198.018.0.1/16\n" > "$M
 eq "fake-ip range with a leading zero" "198.18.0.0/16" "$(fake_ip_net)"
 printf "dns:\n  enhanced-mode: fake-ip\n  fake-ip-range: 10.1.2.3/32\n" > "$MIHOMO_CONF"
 eq "fake-ip range /32" "10.1.2.3/32" "$(fake_ip_net)"
+printf "dns:\n  enhanced-mode: fake-ip\n  fake-ip-range: 10.1.2.3/0\n" > "$MIHOMO_CONF"
+eq "fake-ip range /0" "0.0.0.0/0" "$(fake_ip_net)"
 printf "dns:\n  enhanced-mode: redir-host\n" > "$MIHOMO_CONF"
+
+# auto_redirect: no router chain, and the cgroup state from before is dropped
+: > "$RUNDIR/router-cgroups"; : > "$TMP/log"
+bypass_port="22"
+apply_nft_core
+[ ! -e "$RUNDIR/router-cgroups" ] && pass "auto_redirect drops stale router-cgroups state" || fail "auto_redirect drops stale router-cgroups state"
+grep -q "bypass_mark/bypass_dscp/bypass_port do nothing in mode auto_redirect" "$TMP/log" && pass "auto_redirect logs ignored bypass options" || fail "auto_redirect logs ignored bypass options"
+bypass_port=""
 router_proxy=0; router_bypass_user=""; router_bypass_cgroup=""; tproxy_port=""
 bypass_net="0.0.0.0/8 10.0.0.0/8 127.0.0.0/8 192.168.0.0/16"
 
