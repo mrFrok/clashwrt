@@ -86,8 +86,10 @@ do_list() {
 # disappears on the next visit.
 neuter_service_worker() {
 	local root="$1"
-	[ -L "$root/sw.js" ] && rm -f "$root/sw.js"
-	[ -f "$root/sw.js" ] || return 0
+	[ -f "$root/sw.js" ] || [ -L "$root/sw.js" ] || return 0
+	# remove the old entry first: any kind of link or hard link is replaced by
+	# a fresh file instead of writing through it
+	rm -f "$root/sw.js" || return 1
 
 	cat > "$root/sw.js" <<'SW'
 /* Replaced by ClashWrt: a router dashboard has no use for offline caching,
@@ -106,6 +108,12 @@ self.addEventListener('activate', function (event) {
 });
 SW
 	echo "replaced the dashboard's service worker with a self-unregistering one"
+}
+
+write_source() {
+	local root="$1" label="$2"
+	rm -f "$root/.clashwrt-source" || return 1
+	printf '%s\n' "$label" > "$root/.clashwrt-source"
 }
 
 do_current() {
@@ -213,9 +221,8 @@ install_from() {
 
 	# swap in place only once the new copy is known good, so a failed
 	# download never leaves the router without a usable dashboard
-	neuter_service_worker "$root"
-	[ -L "$root/.clashwrt-source" ] && rm -f "$root/.clashwrt-source"
-	echo "$label" > "$root/.clashwrt-source"
+	neuter_service_worker "$root" || { rm -rf "$tmp"; die "could not replace the dashboard's service worker"; }
+	write_source "$root" "$label" || { rm -rf "$tmp"; die "could not label the dashboard"; }
 
 	case "$mode" in
 	flash)
@@ -264,8 +271,8 @@ do_prepare() {
 		done
 	fi
 	root="$(unpack_ui "$tmp/ui.tar.gz" "$tmp/x")" || { rm -rf "$tmp"; die "could not unpack the dashboard"; }
-	neuter_service_worker "$root" >/dev/null
-	echo "$label" > "$root/.clashwrt-source"
+	neuter_service_worker "$root" >/dev/null || { rm -rf "$tmp"; die "could not replace the dashboard's service worker"; }
+	write_source "$root" "$label" || { rm -rf "$tmp"; die "could not label the dashboard"; }
 	to_ram "$root" || { rm -rf "$tmp"; die "could not put the dashboard into $UI_RAM"; }
 	rm -rf "$tmp"
 	echo "dashboard ready in RAM"

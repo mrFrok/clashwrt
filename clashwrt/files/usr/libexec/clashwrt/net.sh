@@ -97,5 +97,8 @@ tar_safe() {
 	# later write through it as root.
 	kinds="$(tar -tvzf "$1" 2>/dev/null)" || return 1
 	[ -n "$kinds" ] || return 1
-	! printf '%s\n' "$kinds" | awk 'substr($0, 1, 1) != "-" && substr($0, 1, 1) != "d" { bad = 1 } END { exit !bad }'
+	! printf '%s\n' "$kinds" | awk '
+		substr($0, 1, 1) != "-" && substr($0, 1, 1) != "d" { bad = 1 }
+		index($0, " -> ") || index($0, " link to ") { bad = 1 }
+		END { exit !bad }'
 }

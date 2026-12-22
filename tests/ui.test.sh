@@ -70,6 +70,22 @@ tar czf "$TMP/srv/ui.tar.gz" -C "$TMP/evil" yacd
 out="$(U install-url https://example/link.tar.gz)"
 case "$out" in *"could not be extracted"*) pass "a dashboard archive with a hard link is refused" ;; *) fail "a dashboard archive with a hard link is refused ($out)" ;; esac
 served && pass "the previous dashboard is untouched after the hardlink archive" || fail "the previous dashboard is untouched after the hardlink archive"
+
+# BusyBox tar -tv prints hard links with '-' type and ' -> target'
+mkdir -p "$TMP/tarwrap"
+cat > "$TMP/tarwrap/tar" <<'X'
+#!/bin/sh
+case " $* " in
+	*" -tvzf "*) echo "-rw-r--r-- user/group 10 2024-01-01 00:00 yacd/index.html -> /etc/passwd" ;;
+	*" -tzf "*) echo "yacd/index.html" ;;
+	*) exit 1 ;;
+esac
+X
+chmod +x "$TMP/tarwrap/tar"
+out="$(PATH="$TMP/tarwrap:$PATH" sh "$L/uictl.sh" install-url https://example/link.tar.gz 2>&1)"
+case "$out" in *"could not be extracted"*) pass "a BusyBox-style hardlink listing is refused" ;; *) fail "a BusyBox-style hardlink listing is refused ($out)" ;; esac
+served && pass "the previous dashboard is untouched after the BusyBox listing" || fail "the previous dashboard is untouched after the BusyBox listing"
+rm -rf "$TMP/tarwrap"
 cp "$TMP/ui.good" "$TMP/srv/ui.tar.gz"
 
 out="$(U store gz)"
