@@ -9,6 +9,7 @@
 'require dom';
 'require clashwrt.generator as gen';
 'require clashwrt.power as power';
+'require clashwrt.shared as shared';
 
 /* The Flag below only takes effect through Save & Apply at the bottom of the
  * page, which is easy to miss. This button commits just this one option;
@@ -106,7 +107,7 @@ function setStatusView(text) {
 									ui.hideModal();
 									b.disabled = true;
 									dom.content(out, E('em', {}, [ _('Installing, this takes a minute…') ]));
-									fs.exec('/usr/libexec/clashwrt/setctl.sh', ['install-dnsmasq-full']).then(function (r) {
+									fs.exec(shared.SETCTL, ['install-dnsmasq-full']).then(function (r) {
 										dom.content(out, E('div', {
 											'class': r.code === 0 ? 'alert-message success' : 'alert-message warning',
 											'style': 'white-space:pre-wrap'
@@ -139,8 +140,6 @@ function customNode(s, tab, name, build) {
  * scripts (room checks, copy first, delete last), so each has its own Apply
  * rather than going through Save & Apply. */
 function buildStorage() {
-	var UPDCTL = '/usr/libexec/clashwrt/updctl.sh';
-	var UICTL = '/usr/libexec/clashwrt/uictl.sh';
 	var out = E('div');
 	var busy = false;
 
@@ -164,8 +163,8 @@ function buildStorage() {
 		return _('not installed');
 	}
 
-	function row(title, cmd, args, opts, status) {
-		var sel = E('select', { 'class': 'cbi-input-select' }, opts.map(function (o) {
+	function storageRow(spec) {
+		var sel = E('select', { 'class': 'cbi-input-select' }, spec.opts.map(function (o) {
 			return E('option', { 'value': o[0] }, o[1]);
 		}));
 		var now = E('span', {}, E('em', {}, _('checking…')));
@@ -173,69 +172,31 @@ function buildStorage() {
 			ev.preventDefault();
 			if (busy) return;
 			busy = true; btn.disabled = true;
-			dom.content(out, E('em', {}, _('Moving, this can take a minute…')));
-			fs.exec(cmd, args.concat([ sel.value ])).then(function (r) {
+			dom.content(out, E('em', {}, spec.busyText));
+			fs.exec(spec.cmd, spec.applyArgs(sel.value)).then(function (r) {
 				dom.content(out, E('div', {
 					'class': r.code === 0 ? 'alert-message success' : 'alert-message warning',
 					'style': 'white-space:pre-wrap' }, [ (r.stdout || '') + (r.stderr || '') ]));
 			}).catch(function (e) {
 				dom.content(out, E('div', { 'class': 'alert-message warning', 'style': 'white-space:pre-wrap' }, [ power.describe(e) ]));
 			}).finally(function () { busy = false; btn.disabled = false; refresh(); });
-		} }, _('Apply'));
+		} }, spec.buttonLabel);
 		function refresh() {
-			return fs.exec(cmd, status).then(function (r) {
+			return fs.exec(spec.cmd, spec.statusArgs).then(function (r) {
 				if (r.code !== 0) throw r;
 				var st = kv(r.stdout);
-				sel.value = st.store || 'flash';
-				dom.content(now, where(st));
+				var shown = spec.fromStatus(st);
+				sel.value = shown.value;
+				dom.content(now, shown.text);
 			}).catch(function () { dom.content(now, _('unknown')); });
 		}
 		refresh();
+		var desc = [ _('Now: '), now ];
+		if (spec.extraDescription) desc.push(E('br'), spec.extraDescription);
 		return E('div', { 'class': 'cbi-value' }, [
-			E('label', { 'class': 'cbi-value-title' }, title),
+			E('label', { 'class': 'cbi-value-title' }, spec.title),
 			E('div', { 'class': 'cbi-value-field' }, [ sel, ' ', btn,
-				E('div', { 'class': 'cbi-value-description' }, [ _('Now: '), now ]) ])
-		]);
-	}
-
-	/* mihomo, or meow-openwrt in one of its profiles: updctl.sh core-use
-	 * downloads it and switches, so this is an install, not a setting */
-	function coreRow() {
-		var sel = E('select', { 'class': 'cbi-input-select' }, [
-			E('option', { 'value': 'mihomo' }, _('mihomo')),
-			E('option', { 'value': 'meow:tiny' }, _('meow-openwrt tiny: Trojan, VLESS, Hysteria2')),
-			E('option', { 'value': 'meow:lightweight' }, _('meow-openwrt: tiny plus Shadowsocks, VMess, AnyTLS')),
-			E('option', { 'value': 'meow:full' }, _('meow-openwrt full: every protocol'))
-		]);
-		var now = E('span', {}, E('em', {}, _('checking…')));
-		function refresh() {
-			return fs.exec(UPDCTL, [ 'core-where' ]).then(function (r) {
-				if (r.code !== 0) throw r;
-				var st = kv(r.stdout);
-				var v = st.core === 'meow' ? 'meow:' + (st.profile || 'lightweight') : 'mihomo';
-				sel.value = v;
-				dom.content(now, st.core === 'meow' ? 'meow-openwrt ' + (st.profile || '') : 'mihomo');
-			}).catch(function () { dom.content(now, _('unknown')); });
-		}
-		var btn = E('button', { 'class': 'cbi-button cbi-button-apply', 'click': function (ev) {
-			ev.preventDefault();
-			if (busy) return;
-			busy = true; btn.disabled = true;
-			dom.content(out, E('em', {}, _('Downloading the core, this takes a while…')));
-			fs.exec(UPDCTL, [ 'core-use' ].concat(sel.value.split(':'))).then(function (r) {
-				dom.content(out, E('div', {
-					'class': r.code === 0 ? 'alert-message success' : 'alert-message warning',
-					'style': 'white-space:pre-wrap' }, [ (r.stdout || '') + (r.stderr || '') ]));
-			}).catch(function (e) {
-				dom.content(out, E('div', { 'class': 'alert-message warning', 'style': 'white-space:pre-wrap' }, [ power.describe(e) ]));
-			}).finally(function () { busy = false; btn.disabled = false; refresh(); });
-		} }, _('Install'));
-		refresh();
-		return E('div', { 'class': 'cbi-value' }, [
-			E('label', { 'class': 'cbi-value-title' }, _('Proxy core')),
-			E('div', { 'class': 'cbi-value-field' }, [ sel, ' ', btn,
-				E('div', { 'class': 'cbi-value-description' }, [ _('Now: '), now, E('br'),
-					_('meow-openwrt is a mihomo-compatible core in Rust: the same config.yaml and API in 9–14 MB of flash and little RAM, for aarch64, ARMv7 (IPQ40xx), MT7621 and ath79. It is installed as a package and stays on flash. Nodes of a protocol the chosen build lacks load as unavailable.') ]) ])
+				E('div', { 'class': 'cbi-value-description' }, desc) ])
 		]);
 	}
 
@@ -248,15 +209,53 @@ function buildStorage() {
 	return E('div', {}, [
 		E('p', {}, [ _('The mihomo core is about 55 MB, more than many routers have free on flash. Packed it takes about 22 MB of flash; kept only in RAM, none. Either way it then takes about 55 MB of RAM, so this needs a router with 256 MB of RAM or more.') ]),
 		E('p', { 'style': 'opacity:0.85' }, [ _('Only in RAM means downloading it at every boot: while GitHub cannot be reached there is no core, and LAN traffic gets what "When the VPN fails" says. Packed on flash has no such gap.') ]),
-		coreRow(),
-		row(_('mihomo core'), UPDCTL, [ 'core-store' ], modes, [ 'core-where' ]),
-		row(_('Web dashboard'), UICTL, [ 'store' ], modes, [ 'status' ]),
+		storageRow({
+			title: _('Proxy core'),
+			buttonLabel: _('Install'),
+			opts: [
+				[ 'mihomo', _('mihomo') ],
+				[ 'meow:tiny', _('meow-openwrt tiny: Trojan, VLESS, Hysteria2') ],
+				[ 'meow:lightweight', _('meow-openwrt: tiny plus Shadowsocks, VMess, AnyTLS') ],
+				[ 'meow:full', _('meow-openwrt full: every protocol') ]
+			],
+			cmd: shared.UPDCTL,
+			applyArgs: function (v) { return [ 'core-use' ].concat(v.split(':')); },
+			statusArgs: [ 'core-where' ],
+			fromStatus: function (st) {
+				var profile = st.profile || 'lightweight';
+				return {
+					value: st.core === 'meow' ? 'meow:' + profile : 'mihomo',
+					text: st.core === 'meow' ? 'meow-openwrt ' + (st.profile || '') : 'mihomo'
+				};
+			},
+			busyText: _('Downloading the core, this takes a while…'),
+			extraDescription: _('meow-openwrt is a mihomo-compatible core in Rust: the same config.yaml and API in 9–14 MB of flash and little RAM, for aarch64, ARMv7 (IPQ40xx), MT7621 and ath79. It is installed as a package and stays on flash. Nodes of a protocol the chosen build lacks load as unavailable.')
+		}),
+		storageRow({
+			title: _('mihomo core'),
+			buttonLabel: _('Apply'),
+			opts: modes,
+			cmd: shared.UPDCTL,
+			applyArgs: function (v) { return [ 'core-store', v ]; },
+			statusArgs: [ 'core-where' ],
+			fromStatus: function (st) { return { value: st.store || 'flash', text: where(st) }; },
+			busyText: _('Moving, this can take a minute…')
+		}),
+		storageRow({
+			title: _('Web dashboard'),
+			buttonLabel: _('Apply'),
+			opts: modes,
+			cmd: shared.UICTL,
+			applyArgs: function (v) { return [ 'store', v ]; },
+			statusArgs: [ 'status' ],
+			fromStatus: function (st) { return { value: st.store || 'flash', text: where(st) }; },
+			busyText: _('Moving, this can take a minute…')
+		}),
 		out
 	]);
 }
 
 function buildOffload() {
-	var SETCTL = '/usr/libexec/clashwrt/setctl.sh';
 	var state = E('span', {}, E('em', {}, _('checking…')));
 	var out = E('div');
 	var sel = E('select', { 'class': 'cbi-input-select' }, [
@@ -274,7 +273,7 @@ function buildOffload() {
 	}
 
 	function refresh() {
-		return fs.exec(SETCTL, ['offload']).then(function (r) {
+		return fs.exec(shared.SETCTL, ['offload']).then(function (r) {
 			if (r.code !== 0) throw r;
 			show(r.stdout || '');
 		}).catch(function () { dom.content(state, _('unknown')); });
@@ -286,7 +285,7 @@ function buildOffload() {
 			ev.preventDefault();
 			btn.disabled = true;
 			dom.content(out, E('em', {}, _('Reloading the firewall…')));
-			fs.exec(SETCTL, ['offload', sel.value]).then(function (r) {
+			fs.exec(shared.SETCTL, ['offload', sel.value]).then(function (r) {
 				if (r.code !== 0) throw r;
 				show(r.stdout || '');
 				dom.content(out, '');
@@ -592,7 +591,7 @@ return view.extend({
 				var target = document.getElementById('clashwrt-set-status') || node;
 				dom.content(target, setStatusView(text));
 			};
-			fs.exec('/usr/libexec/clashwrt/setctl.sh', ['status'])
+			fs.exec(shared.SETCTL, ['status'])
 				.then(function (r) { paint((r.stdout || '') + (r.stderr || '')); })
 				.catch(function (e) { paint(String(e.message || e)); });
 			return node;
@@ -604,8 +603,8 @@ return view.extend({
 		o.onclick = function () {
 			var out = document.getElementById('clashwrt-set-status');
 			dom.content(out, E('em', {}, _('Downloading…')));
-			return fs.exec('/usr/libexec/clashwrt/setctl.sh', ['update', 'force'])
-				.then(function () { return fs.exec('/usr/libexec/clashwrt/setctl.sh', ['status']); })
+			return fs.exec(shared.SETCTL, ['update', 'force'])
+				.then(function () { return fs.exec(shared.SETCTL, ['status']); })
 				.then(function (r) { dom.content(out, setStatusView(r.stdout || '')); })
 				.catch(function (e) { dom.content(out, E('pre', {}, [ String(e.message || e) ])); });
 		};
@@ -620,7 +619,7 @@ return view.extend({
 		o = adv(form.DummyValue, '_provstatus', _('Providers now'));
 		o.cfgvalue = function () {
 			var node = E('span', {}, [ _('checking…') ]);
-			fs.exec('/usr/libexec/clashwrt/provctl.sh', ['status']).then(function (r) {
+			fs.exec(shared.PROVCTL, ['status']).then(function (r) {
 				if (r.code !== 0) throw r;
 				var t = ((r && r.stdout) || '').replace(/^providers:\s*/, '').trim();
 				var m = /^ram (\d+) KB/.exec(t);

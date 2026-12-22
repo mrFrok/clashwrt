@@ -6,21 +6,17 @@
 'require dom';
 'require clashwrt.generator as gen';
 'require clashwrt.rulefiles as rulefiles';
-
-var UI_VERSION = '1.9.7';
-
-var STAGING = '/tmp/clashwrt-staging';
-var CONFCTL = '/usr/libexec/clashwrt/confctl.sh';
+'require clashwrt.shared as shared';
 
 function confctl(args) {
-	return fs.exec(CONFCTL, args);
+	return fs.exec(shared.CONFCTL, args);
 }
 
 /* Content goes to a staging file first and is installed by the helper only
  * after mihomo has accepted it. A config that fails to parse takes the proxy
  * down on the next restart, which on a router means no internet at all. */
 function stage(text) {
-	return fs.write(STAGING, text);
+	return fs.write(shared.STAGING, text);
 }
 
 /* YAML highlighting without a library.
@@ -128,13 +124,6 @@ function highlightYaml(text) {
 		if (cmt) out += '<span class="cw-c">' + esc(cmt) + '</span>';
 		return out;
 	}).join('\n');
-}
-
-function say(node, ok, text) {
-	dom.content(node, E('div', {
-		'class': ok ? 'alert-message success' : 'alert-message warning',
-		'style': 'white-space:pre-wrap;margin:8px 0 0 0'
-	}, [ text ]));
 }
 
 /* fs.exec resolves whatever the command exits with; only an RPC or permission
@@ -277,7 +266,7 @@ return view.extend({
 			var good = ok(res);
 			badLine = good ? 0 : errorLine(body);
 			paintGutter();
-			say(out, good, body || (good ? _('Done.') : _('No output.')));
+			shared.say(out, good, body || (good ? _('Done.') : _('No output.')));
 			if (badLine) goToLine(badLine);
 		}
 
@@ -307,7 +296,7 @@ return view.extend({
 					.then(function () { return confctl(['validate']); })
 					.then(report)
 					.catch(function (e) {
-						say(out, false, textOf(e) || String(e.message || e));
+						shared.say(out, false, textOf(e) || String(e.message || e));
 					})
 					.finally(function () { busy(b, false); });
 			}
@@ -336,7 +325,7 @@ return view.extend({
 									.then(function () { return confctl(['apply']); })
 									.then(report)
 									.catch(function (e) {
-										say(out, false, textOf(e) || String(e.message || e));
+										shared.say(out, false, textOf(e) || String(e.message || e));
 									})
 									.finally(function () { busy(b, false); });
 							}
@@ -355,16 +344,16 @@ return view.extend({
 				confctl(['read'])
 					.then(function (res) {
 						if (!ok(res)) {
-							say(out, false, textOf(res));
+							shared.say(out, false, textOf(res));
 							return;
 						}
 						badLine = 0;
 						area.value = res.stdout || '';
 						repaint();
-						say(out, true, _('Reloaded from disk.'));
+						shared.say(out, true, _('Reloaded from disk.'));
 					})
 					.catch(function (e) {
-						say(out, false, textOf(e) || String(e.message || e));
+						shared.say(out, false, textOf(e) || String(e.message || e));
 					})
 					.finally(function () { busy(b, false); });
 			}
@@ -407,13 +396,13 @@ return view.extend({
 		function addSite() {
 			var d = gen.siteDomains(siteInput.value);
 			if (!d.length) {
-				say(out, false, _('Not recognised as a site — enter a URL, a hostname, or a service name.'));
+				shared.say(out, false, _('Not recognised as a site — enter a URL, a hostname, or a service name.'));
 				return;
 			}
 			try {
 				var next = gen.addSiteRules(area.value, d, { group: siteGroup.value });
 				if (next === area.value) {
-					say(out, true, _('Every one of these sites is already in the config for that group.'));
+					shared.say(out, true, _('Every one of these sites is already in the config for that group.'));
 					return;
 				}
 				area.value = next;
@@ -421,10 +410,10 @@ return view.extend({
 				repaint();
 				siteInput.value = '';
 				previewSite();
-				say(out, true, _('Added %d domain(s) to the editor: %s. Not saved yet — check the syntax, then save.')
+				shared.say(out, true, _('Added %d domain(s) to the editor: %s. Not saved yet — check the syntax, then save.')
 					.format(d.length, d.join(', ')));
 			} catch (e) {
-				say(out, false, String(e.message || e));
+				shared.say(out, false, String(e.message || e));
 			}
 		}
 
@@ -491,13 +480,13 @@ return view.extend({
 				dom.content(out, E('em', {}, _('Restoring…')));
 				confctl(['restore', sel.value])
 					.then(function (res) {
-						say(out, ok(res), textOf(res));
+						shared.say(out, ok(res), textOf(res));
 						return ok(res) ? confctl(['read']) : null;
 					})
 					.then(function (res) {
 						if (!res) return;
 						if (!ok(res)) {
-							say(out, false, textOf(res));
+							shared.say(out, false, textOf(res));
 							return;
 						}
 						badLine = 0;
@@ -505,7 +494,7 @@ return view.extend({
 						repaint();
 					})
 					.catch(function (e) {
-						say(out, false, textOf(e) || String(e.message || e));
+						shared.say(out, false, textOf(e) || String(e.message || e));
 					})
 					.finally(function () { busy(b, false); });
 			}
@@ -541,11 +530,11 @@ return view.extend({
 					dom.content(out, E('em', {}, _('Renaming…')));
 					confctl(['rename-backup', oldName, nn])
 						.then(function (res) {
-							say(out, ok(res), textOf(res));
+							shared.say(out, ok(res), textOf(res));
 							return reloadBackups(ok(res) ? nn : oldName, sel.selectedIndex);
 						})
 						.catch(function (e) {
-							say(out, false, textOf(e) || String(e.message || e));
+							shared.say(out, false, textOf(e) || String(e.message || e));
 						});
 				};
 
@@ -576,11 +565,11 @@ return view.extend({
 						dom.content(out, E('em', {}, _('Deleting…')));
 						confctl(['delete-backup', name])
 							.then(function (res) {
-								say(out, ok(res), textOf(res));
+								shared.say(out, ok(res), textOf(res));
 								return reloadBackups(null, index);
 							})
 							.catch(function (e) {
-								say(out, false, textOf(e) || String(e.message || e));
+								shared.say(out, false, textOf(e) || String(e.message || e));
 							});
 					});
 			}
@@ -639,7 +628,7 @@ return view.extend({
 			E('h2', {}, [
 				_('Configuration'),
 				E('span', { 'style': 'font-size:55%;font-weight:normal;opacity:0.6;margin-left:8px' },
-					'ui ' + UI_VERSION)
+					'ui ' + shared.UI_VERSION)
 			]),
 			E('div', { 'class': 'cbi-map-descr' },
 				_('Edit config.yaml. Mihomo must accept a change before it is installed.')),

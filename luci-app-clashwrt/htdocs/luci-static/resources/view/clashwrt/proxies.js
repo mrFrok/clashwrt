@@ -4,12 +4,11 @@
 'require fs';
 'require ui';
 'require dom';
+'require clashwrt.shared as shared';
 
 /* A dashboard of its own, for routers with no room for a web one: the proxy
  * groups, the node each one uses, and a delay test. The router asks the core
  * (apictl.sh), so the controller may listen on 127.0.0.1 only. */
-var APICTL = '/usr/libexec/clashwrt/apictl.sh';
-var UI_VERSION = '1.9.7';
 
 var GROUPS = [ 'Selector', 'URLTest', 'Fallback', 'LoadBalance', 'Relay' ];
 
@@ -25,7 +24,7 @@ function delayBadge(ms) {
 }
 
 function exec(args) {
-	return fs.exec(APICTL, args).then(function (r) {
+	return fs.exec(shared.APICTL, args).then(function (r) {
 		if (r.code !== 0) throw new Error((r.stderr || r.stdout || '').trim() || _('the core did not answer'));
 		return r.stdout || '';
 	});
@@ -131,7 +130,7 @@ return view.extend({
 				'.cw-good{color:#2e9e4f}.cw-mid{color:#c48a00}.cw-bad{color:#d0392b}'
 			].join('')),
 			E('h2', {}, [ _('Proxies'),
-				E('span', { 'style': 'font-size:55%;font-weight:normal;opacity:0.6;margin-left:8px' }, 'ui ' + UI_VERSION) ]),
+				E('span', { 'style': 'font-size:55%;font-weight:normal;opacity:0.6;margin-left:8px' }, 'ui ' + shared.UI_VERSION) ]),
 			E('div', { 'class': 'cbi-map-descr' },
 				_('The node each group uses, picked here instead of in a web dashboard. A choice lasts until the core restarts, unless config.yaml keeps it (profile: store-selected: true).')),
 			this.body

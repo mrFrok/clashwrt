@@ -6,24 +6,15 @@
 'require ui';
 'require dom';
 'require clashwrt.power as power';
-
-var UICTL = '/usr/libexec/clashwrt/uictl.sh';
-var CONFCTL = '/usr/libexec/clashwrt/confctl.sh';
-
-function say(node, ok, text) {
-	dom.content(node, E('div', {
-		'class': ok ? 'alert-message success' : 'alert-message warning',
-		'style': 'white-space:pre-wrap;margin:8px 0 0 0'
-	}, [ text || (ok ? '' : _('No output.')) ]));
-}
+'require clashwrt.shared as shared';
 
 return baseclass.extend({
 	load: function () {
 		return Promise.all([
 			uci.load('clashwrt'),
-			fs.exec(UICTL, ['list']).catch(function () { return { stdout: '' }; }),
-			fs.exec(UICTL, ['current']).catch(function () { return { stdout: '' }; }),
-			fs.exec(CONFCTL, ['read']).catch(function () { return { stdout: '' }; })
+			fs.exec(shared.UICTL, ['list']).catch(function () { return { stdout: '' }; }),
+			fs.exec(shared.UICTL, ['current']).catch(function () { return { stdout: '' }; }),
+			fs.exec(shared.CONFCTL, ['read']).catch(function () { return { stdout: '' }; })
 		]);
 	},
 
@@ -56,9 +47,9 @@ return baseclass.extend({
 		function run(args, btn, busyText) {
 			btn.disabled = true;
 			dom.content(out, E('em', {}, busyText));
-			fs.exec(UICTL, args).then(function (res) {
+			fs.exec(shared.UICTL, args).then(function (res) {
 				if (res.code !== 0) {
-					say(out, false, (res.stdout || '') + (res.stderr || ''));
+					shared.say(out, false, (res.stdout || '') + (res.stderr || ''));
 					btn.disabled = false;
 					return;
 				}
@@ -74,11 +65,11 @@ return baseclass.extend({
 						_('If the panel still looks unchanged, reload its tab once — the previous dashboard holds it in the browser cache until then.'))
 				]));
 				btn.disabled = false;
-				return fs.exec(UICTL, ['current']).then(function (r) {
+				return fs.exec(shared.UICTL, ['current']).then(function (r) {
 					dom.content(cur, [ (r.stdout || '').trim() || '—' ]);
 				});
 			}).catch(function (e) {
-				say(out, false, power.describe(e));
+				shared.say(out, false, power.describe(e));
 				btn.disabled = false;
 			});
 		}
@@ -87,7 +78,7 @@ return baseclass.extend({
 			'class': 'cbi-button cbi-button-action',
 			'style': 'margin-left:6px',
 			'click': function (ev) {
-				if (!sel.value) { say(out, false, _('No dashboard list available.')); return; }
+				if (!sel.value) { shared.say(out, false, _('No dashboard list available.')); return; }
 				run(['install', sel.value], ev.target, _('Downloading and installing…'));
 			}
 		}, _('Install selected'));
@@ -97,7 +88,7 @@ return baseclass.extend({
 			'style': 'margin-left:6px',
 			'click': function (ev) {
 				var u = (customUrl.value || '').trim();
-				if (!u) { say(out, false, _('Enter a URL first.')); return; }
+				if (!u) { shared.say(out, false, _('Enter a URL first.')); return; }
 				run(['install-url', u], ev.target, _('Downloading and installing…'));
 			}
 		}, _('Install from URL'));
@@ -110,12 +101,8 @@ return baseclass.extend({
 				var b = ev.target;
 				b.disabled = true;
 				dom.content(out, E('em', {}, _('Restarting mihomo…')));
-				fs.exec('/etc/init.d/mihomo', ['restart']).then(function (res) {
-					var text = (res.stdout || '') + (res.stderr || '');
-					say(out, res.code === 0, text || (res.code === 0 ? _('mihomo restarted.') : _('No output.')));
-					b.disabled = false;
-				}).catch(function (e) {
-					say(out, false, power.describe(e));
+				shared.restartCore().then(function (r) {
+					shared.say(out, r.ok, r.text);
 					b.disabled = false;
 				});
 			}

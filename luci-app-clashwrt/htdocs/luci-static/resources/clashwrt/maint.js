@@ -13,11 +13,10 @@
 'require clashwrt.generator as gen';
 'require clashwrt.power as power';
 'require clashwrt.dashui as dashui';
-
-var UI_VERSION = '1.9.7';
+'require clashwrt.shared as shared';
 
 var callStatus = function () {
-	return fs.exec('/usr/libexec/clashwrt/fw.sh', ['status'])
+	return fs.exec(shared.FW, ['status'])
 		.then(function (res) { return (res && res.stdout) ? res.stdout : ''; })
 		.catch(function () { return ''; });
 };
@@ -29,25 +28,24 @@ var refreshers = [];
  * reuses these answers instead of asking GitHub a second time */
 var onUpdate = function () {};
 
-var UPDCTL = '/usr/libexec/clashwrt/updctl.sh';
-
-function pill(bg, fg, label) {
+function pill(tone, label) {
+	var c = power.TONES[tone] || power.TONES.gray;
 	return E('span', {
 		'style': 'display:inline-block;padding:1px 8px;border-radius:10px;font-size:90%;' +
-			'background:' + bg + ';color:' + fg + ';'
+			'background:' + c[0] + ';color:' + c[1] + ';'
 	}, [ label ]);
 }
 
 function badge(ok, label) {
-	return ok ? pill('#e6f4ea', '#137333', label) : pill('#fce8e6', '#c5221f', label);
+	return ok ? pill('green', label) : pill('red', label);
 }
 
 /* "An update is waiting" is neither good news nor bad, and neither is "the
  * network did not answer", so neither gets the green/red pair. */
 function updatePill(state) {
-	if (state === 'available') return pill('#fef7e0', '#b06000', _('update available'));
-	if (state === 'current')   return pill('#e6f4ea', '#137333', _('up to date'));
-	return pill('#fef7e0', '#b06000', _('could not check for updates'));
+	if (state === 'available') return pill('amber', _('update available'));
+	if (state === 'current')   return pill('green', _('up to date'));
+	return pill('amber', _('could not check for updates'));
 }
 
 /* Commit ids are compared in full and shown short: the whole thing tells the
@@ -78,22 +76,22 @@ function watchdogPill(st) {
 	var running = st['wd_running'];
 	if (running === 'yes') {
 		if (st['egress'] === 'bypassed')
-			return pill('#fef7e0', '#b06000', _('Watchdog: bypass, VPN unavailable'));
-		return pill('#e6f4ea', '#137333', _('Watchdog on, all is well'));
+			return pill('amber', _('Watchdog: bypass, VPN unavailable'));
+		return pill('green', _('Watchdog on, all is well'));
 	}
 	if (st['service'] === 'off')
-		return pill('#f1f3f4', '#5f6368', _('Watchdog sleeps, ClashWrt is off'));
+		return pill('gray', _('Watchdog sleeps, ClashWrt is off'));
 	if (st['watchdog'] !== 'on')
-		return pill('#f1f3f4', '#5f6368', _('Watchdog off'));
+		return pill('gray', _('Watchdog off'));
 	/* with the proxy off the init script starts no watchdog at all */
 	if (running === 'no' && st['enabled'] !== '1')
-		return pill('#f1f3f4', '#5f6368', _('Watchdog idle, the proxy is off'));
+		return pill('gray', _('Watchdog idle, the proxy is off'));
 	/* an older fw.sh says nothing about the daemon itself */
 	if (running === 'no')
-		return pill('#fef7e0', '#b06000', _('Watchdog not running'));
+		return pill('amber', _('Watchdog not running'));
 	if (st['egress'] === 'bypassed')
-		return pill('#fef7e0', '#b06000', _('Watchdog: bypass, VPN unavailable'));
-	return pill('#e6f4ea', '#137333', _('Watchdog on, all is well'));
+		return pill('amber', _('Watchdog: bypass, VPN unavailable'));
+	return pill('green', _('Watchdog on, all is well'));
 }
 
 function renderStatus(text) {
@@ -114,7 +112,7 @@ function renderStatus(text) {
 	if (agrees === 'no') {
 		modeCell = E('span', {}, [
 			E('strong', {}, [ st['mode'] || '?' ]), ' ',
-			pill('#fce8e6', '#c5221f', _('config.yaml cannot serve this')),
+			pill('red', _('config.yaml cannot serve this')),
 			E('div', { 'style': 'font-size:90%;opacity:0.8;margin-top:2px' },
 				[ _('Its inbounds fit: ') + serves ])
 		]);
@@ -123,7 +121,7 @@ function renderStatus(text) {
 	} else {
 		modeCell = E('span', {}, [
 			E('strong', {}, [ st['mode'] || '?' ]), ' ',
-			pill('#f1f3f4', '#5f6368', _('config.yaml not readable'))
+			pill('gray', _('config.yaml not readable'))
 		]);
 	}
 
@@ -172,7 +170,7 @@ function buildStatus(statusText) {
 			var out = document.getElementById('clashwrt-selftest-out');
 			ev.target.disabled = true;
 			dom.content(out, E('em', {}, _('Testing, this takes a few seconds…')));
-			fs.exec('/usr/libexec/clashwrt/fw.sh', ['selftest'])
+			fs.exec(shared.FW, ['selftest'])
 				.then(function (res) {
 					var text = (res.stdout || '') + (res.stderr || '');
 					dom.content(out, E('pre', {
@@ -210,11 +208,8 @@ function buildStatus(statusText) {
 			var b = ev.target;
 			b.disabled = true;
 			dom.content(actionOut(), E('em', {}, _('Restarting mihomo…')));
-			fs.exec('/etc/init.d/mihomo', ['restart']).then(function (res) {
-				var text = (res.stdout || '') + (res.stderr || '');
-				report(res.code === 0, text || (res.code === 0 ? _('mihomo restarted.') : _('No output.')));
-			}).catch(function (e) {
-				report(false, power.describe(e));
+			shared.restartCore().then(function (r) {
+				report(r.ok, r.text);
 			}).finally(function () {
 				b.disabled = false;
 				refreshStatus();
@@ -230,7 +225,7 @@ function buildStatus(statusText) {
 			_('Status'),
 			E('span', {
 				'style': 'font-size:65%;font-weight:normal;opacity:0.6;margin-left:8px'
-			}, 'ui ' + UI_VERSION)
+			}, 'ui ' + shared.UI_VERSION)
 		]),
 		E('div', { 'id': 'clashwrt-status' }, renderStatus(statusText)),
 		E('div', { 'style': 'margin-top:1em' }, [
@@ -295,7 +290,7 @@ function buildUpdates() {
 	}
 
 	function loadCore() {
-		return fs.exec(UPDCTL, ['core-status']).then(function (res) {
+		return fs.exec(shared.UPDCTL, ['core-status']).then(function (res) {
 			if (res.code !== 0) throw new Error(power.describe(res));
 			var st = power.parseStatus(res.stdout || '');
 			dom.content(coreVer, [
@@ -318,7 +313,7 @@ function buildUpdates() {
 	}
 
 	function loadSelf() {
-		return fs.exec(UPDCTL, ['self-status']).then(function (res) {
+		return fs.exec(shared.UPDCTL, ['self-status']).then(function (res) {
 			if (res.code !== 0) throw new Error(power.describe(res));
 			var st = power.parseStatus(res.stdout || '');
 			var have = shortId(st['installed']);
@@ -343,7 +338,7 @@ function buildUpdates() {
 	function runCoreUpdate(b) {
 		b.disabled = true;
 		dom.content(out, E('em', {}, _('Downloading the core, this takes a while…')));
-		fs.exec(UPDCTL, ['core-install']).then(function (res) {
+		fs.exec(shared.UPDCTL, ['core-install']).then(function (res) {
 			/* the exit code is the verdict: a refusal for lack of room
 			 * resolves just like a success does */
 			report(res.code === 0, (res.stdout || '') + (res.stderr || ''));
@@ -382,7 +377,7 @@ function buildUpdates() {
 		misses = 0;
 		logBox.style.display = '';
 		timer = window.setInterval(function () {
-			fs.exec(UPDCTL, ['log']).then(function (res) {
+			fs.exec(shared.UPDCTL, ['log']).then(function (res) {
 				if (res.code !== 0) throw new Error(power.describe(res));
 				var text = (res.stdout || '') + (res.stderr || '');
 				misses = 0;
@@ -411,7 +406,7 @@ function buildUpdates() {
 		b.disabled = true;
 		dom.content(out, E('em', {}, _('Starting the update…')));
 		dom.content(logBox, '');
-		fs.exec(UPDCTL, ['self-update']).then(function (res) {
+		fs.exec(shared.UPDCTL, ['self-update']).then(function (res) {
 			report(res.code === 0, (res.stdout || '') + (res.stderr || ''));
 			/* refused before it started (no room, no release): no log to follow */
 			if (res.code === 0)
@@ -479,7 +474,7 @@ function buildSplit() {
 		}, [ text ]));
 	}
 
-	fs.exec('/usr/libexec/clashwrt/confctl.sh', ['read']).then(function (res) {
+	fs.exec(shared.CONFCTL, ['read']).then(function (res) {
 		if (res.code !== 0) throw new Error(power.describe(res));
 		on = gen.detectSplit(res.stdout || '').on;
 		btn.disabled = false;
@@ -493,15 +488,15 @@ function buildSplit() {
 		btn.disabled = true;
 		dom.content(out, E('em', {}, _('Applying…')));
 
-		fs.exec('/usr/libexec/clashwrt/confctl.sh', ['read']).then(function (res) {
+		fs.exec(shared.CONFCTL, ['read']).then(function (res) {
 			if (res.code !== 0) throw new Error(power.describe(res));
 			var cur = res.stdout || '';
 			var next = on
 				? gen.disableSplit(cur)
 				: gen.enableSplit(cur, { udpFilter: udpFilter });
 
-			return fs.write('/tmp/clashwrt-staging', next)
-				.then(function () { return fs.exec('/usr/libexec/clashwrt/confctl.sh', ['apply']); })
+			return fs.write(shared.STAGING, next)
+				.then(function () { return fs.exec(shared.CONFCTL, ['apply']); })
 				.then(function (r) {
 					if (r.code !== 0) throw new Error(power.describe(r));
 					on = !on;
@@ -534,7 +529,6 @@ function buildSplit() {
 /* Export and import of the settings, through fixed paths in /tmp the way
  * LuCI's own backup page moves its archive. */
 function buildBackup() {
-	var CONFCTL = '/usr/libexec/clashwrt/confctl.sh';
 	var out = E('div');
 	function report(ok, text) {
 		dom.content(out, E('div', {
@@ -548,7 +542,7 @@ function buildBackup() {
 		'click': function (ev) {
 			var b = ev.target;
 			b.disabled = true;
-			fs.exec(CONFCTL, ['export']).then(function (r) {
+			fs.exec(shared.CONFCTL, ['export']).then(function (r) {
 				if (r.code !== 0) throw new Error((r.stderr || r.stdout || '').trim());
 				return fs.read_direct((r.stdout || '').trim(), 'blob');
 			}).then(function (blob) {
@@ -577,7 +571,7 @@ function buildBackup() {
 					_('Restore'), function () {
 						b.disabled = true;
 						dom.content(out, E('em', {}, [ _('Restoring…') ]));
-						fs.exec(CONFCTL, ['import']).then(function (r) {
+						fs.exec(shared.CONFCTL, ['import']).then(function (r) {
 							report(r.code === 0, ((r.stdout || '') + (r.stderr || '')).trim());
 						}).catch(function (e) {
 							report(false, power.describe(e));

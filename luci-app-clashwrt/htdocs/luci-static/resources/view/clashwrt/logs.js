@@ -6,9 +6,8 @@
 'require dom';
 'require poll';
 'require clashwrt.power as power';
+'require clashwrt.shared as shared';
 
-var LOGCTL = '/usr/libexec/clashwrt/logctl.sh';
-var CONFCTL = '/usr/libexec/clashwrt/confctl.sh';
 
 var MAX_LINES = 1000;
 
@@ -30,7 +29,7 @@ return view.extend({
 		return Promise.all([
 			uci.load('clashwrt'),
 			/* the API may be protected; the secret lives in mihomo's config */
-			fs.exec(CONFCTL, ['read']).catch(function () { return { stdout: '' }; })
+			fs.exec(shared.CONFCTL, ['read']).catch(function () { return { stdout: '' }; })
 		]);
 	},
 
@@ -154,7 +153,7 @@ return view.extend({
 		}
 
 		function loadSyslog() {
-			return fs.exec(LOGCTL, [sysKind.value, '300']).then(function (res) {
+			return fs.exec(shared.LOGCTL, [sysKind.value, '300']).then(function (res) {
 				if (res.code !== 0) throw new Error((res.stdout || '') + (res.stderr || ''));
 				lines = (res.stdout || '').split('\n').filter(function (l) { return l.trim(); });
 				if (!lines.length) lines = [_('nothing logged yet')];
@@ -171,7 +170,7 @@ return view.extend({
 			 * router with rsyslog installed, `logread` is empty while the log
 			 * is perfectly healthy in a file, and that difference is otherwise
 			 * invisible and very confusing. */
-			fs.exec(LOGCTL, ['where']).then(function (r) {
+			fs.exec(shared.LOGCTL, ['where']).then(function (r) {
 				if (r.code !== 0) throw r;
 				dom.content(sourceNote, [ _('reading from %s').format((r.stdout || '').trim() || '?') ]);
 			}).catch(function () { dom.content(sourceNote, ''); });

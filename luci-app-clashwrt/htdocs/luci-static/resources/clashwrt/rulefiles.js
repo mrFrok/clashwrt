@@ -5,11 +5,9 @@
 'require ui';
 'require dom';
 'require clashwrt.power as power';
+'require clashwrt.shared as shared';
 
-var STAGING = '/tmp/clashwrt-staging';
-var FILECTL = '/usr/libexec/clashwrt/filectl.sh';
-
-function filectl(args) { return fs.exec(FILECTL, args); }
+function filectl(args) { return fs.exec(shared.FILECTL, args); }
 
 function parseList(text) {
 	return (text || '').split('\n')
@@ -18,13 +16,6 @@ function parseList(text) {
 			var p = l.split('\t');
 			return { name: p[0], bytes: parseInt(p[1] || '0', 10), lines: parseInt(p[2] || '0', 10) };
 		});
-}
-
-function say(node, ok, text) {
-	dom.content(node, E('div', {
-		'class': ok ? 'alert-message success' : 'alert-message warning',
-		'style': 'white-space:pre-wrap;margin:8px 0 0 0'
-	}, [ text || (ok ? '' : _('No output.')) ]));
 }
 
 return baseclass.extend({
@@ -63,7 +54,7 @@ return baseclass.extend({
 				dom.content(current, [ name ]);
 				dom.content(out, '');
 			}).catch(function (e) {
-				say(out, false, power.describe(e));
+				shared.say(out, false, power.describe(e));
 			});
 		}
 
@@ -78,7 +69,7 @@ return baseclass.extend({
 				while (table.rows.length > 1)
 					table.deleteRow(table.rows.length - 1);
 				rows.forEach(function (f) { table.appendChild(rowFor(f)); });
-			}).catch(function (e) { say(out, false, power.describe(e)); });
+			}).catch(function (e) { shared.say(out, false, power.describe(e)); });
 		}
 
 		function rowFor(f) {
@@ -106,7 +97,7 @@ return baseclass.extend({
 											filectl(['delete', f.name])
 												.then(function (res) {
 													if (res.code !== 0) throw new Error(power.describe(res));
-													say(out, true, res.stdout || _('Deleted.'));
+													shared.say(out, true, res.stdout || _('Deleted.'));
 													if (openName === f.name) {
 														openName = null;
 														area.value = '';
@@ -115,7 +106,7 @@ return baseclass.extend({
 													}
 													return refresh();
 												})
-												.catch(function (e) { say(out, false, power.describe(e)); });
+												.catch(function (e) { shared.say(out, false, power.describe(e)); });
 										}
 									}, _('Delete'))
 								])
@@ -147,29 +138,29 @@ return baseclass.extend({
 			'style': 'margin-left:6px',
 			'click': function () {
 				var n = (newName.value || '').trim();
-				if (!n) { say(out, false, _('Enter a file name first.')); return; }
+				if (!n) { shared.say(out, false, _('Enter a file name first.')); return; }
 				openName = n;
 				area.value = '';
 				area.disabled = false;
 				dom.content(current, [ n ]);
-				say(out, true, _('New file staged. It is created on the router when you save.'));
+				shared.say(out, true, _('New file staged. It is created on the router when you save.'));
 			}
 		}, _('New file'));
 
 		var btnSave = E('button', {
 			'class': 'cbi-button cbi-button-positive',
 			'click': function (ev) {
-				if (!openName) { say(out, false, _('Open or create a file first.')); return; }
+				if (!openName) { shared.say(out, false, _('Open or create a file first.')); return; }
 				var b = ev.target;
 				b.disabled = true;
-				fs.write(STAGING, area.value)
+				fs.write(shared.STAGING, area.value)
 					.then(function () { return filectl(['save', openName]); })
 					.then(function (res) {
 						if (res.code !== 0) throw new Error(power.describe(res));
-						say(out, true, res.stdout || _('Saved.'));
+						shared.say(out, true, res.stdout || _('Saved.'));
 						return refresh();
 					})
-					.catch(function (e) { say(out, false, power.describe(e)); })
+					.catch(function (e) { shared.say(out, false, power.describe(e)); })
 					.finally(function () { b.disabled = false; });
 			}
 		}, _('Save file'));

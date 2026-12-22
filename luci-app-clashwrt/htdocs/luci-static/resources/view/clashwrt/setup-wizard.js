@@ -7,22 +7,11 @@
 'require dom';
 'require clashwrt.generator as gen';
 'require clashwrt.power as power';
+'require clashwrt.shared as shared';
 
-var UI_VERSION = '1.9.7';
-
-var STAGING = '/tmp/clashwrt-staging';
-var CONFCTL = '/usr/libexec/clashwrt/confctl.sh';
-var FW = '/usr/libexec/clashwrt/fw.sh';
 var STEPS = 3;
 
 var SITE_CHIP_CAP = 50;
-
-function say(node, ok, text) {
-	dom.content(node, E('div', {
-		'class': ok ? 'alert-message success' : 'alert-message warning',
-		'style': 'white-space:pre-wrap;margin:8px 0 0 0'
-	}, [ text || (ok ? '' : _('No output.')) ]));
-}
 
 function label(t, hint) {
 	return E('div', { 'style': 'margin:14px 0 4px 0' }, [
@@ -56,7 +45,7 @@ return view.extend({
 	load: function () {
 		return Promise.all([
 			uci.load('clashwrt'),
-			fs.exec(CONFCTL, ['read']).catch(function () { return null; })
+			fs.exec(shared.CONFCTL, ['read']).catch(function () { return null; })
 		]);
 	},
 
@@ -251,7 +240,7 @@ return view.extend({
 			var failed = 0;
 			if (subs.length) dom.content(aiCountryMsg, E('em', {}, [ _('Looking at the subscription…') ]));
 			return aiScan = Promise.all(subs.map(function (u) {
-				return fs.exec(CONFCTL, ['subfetch', u]).then(function (r) {
+				return fs.exec(shared.CONFCTL, ['subfetch', u]).then(function (r) {
 					if (r.code !== 0) { failed++; return; }
 					names = names.concat(gen.subNodeNames(r.stdout || ''));
 				}).catch(function () { failed++; });
@@ -600,7 +589,7 @@ return view.extend({
 		function groupOk(ans) {
 			if (genGroup(ans))
 				return true;
-			say(out, false, _('A generated configuration only has the Proxy group. Pick Proxy or DIRECT, or use "Add to current config only" to target "%s".')
+			shared.say(out, false, _('A generated configuration only has the Proxy group. Pick Proxy or DIRECT, or use "Add to current config only" to target "%s".')
 				.format(ans.extraGroup));
 			return false;
 		}
@@ -627,11 +616,11 @@ return view.extend({
 				var ans = collect();
 				if (!groupOk(ans)) return;
 				if (!hasNodes(ans)) {
-					say(out, false, _('Add a subscription URL or at least one working node link first.'));
+					shared.say(out, false, _('Add a subscription URL or at least one working node link first.'));
 					return;
 				}
 				refreshPreview();
-				say(out, true, _('Generated. Review it below, then apply.'));
+				shared.say(out, true, _('Generated. Review it below, then apply.'));
 			}
 		}, _('Generate'));
 
@@ -642,12 +631,12 @@ return view.extend({
 				var b = ev.target;
 				var ans = collect();
 				if (previewKind === 'quick') {
-					say(out, false, _('The preview holds the "add to current config" result. Press Generate first, or use "Add to current config only" to apply it.'));
+					shared.say(out, false, _('The preview holds the "add to current config" result. Press Generate first, or use "Add to current config only" to apply it.'));
 					return;
 				}
 				if (!groupOk(ans)) return;
 				if (!hasNodes(ans)) {
-					say(out, false, _('Add a subscription URL or at least one working node link first.'));
+					shared.say(out, false, _('Add a subscription URL or at least one working node link first.'));
 					return;
 				}
 				var text = preview.value || gen.generate(buildOptions(ans));
@@ -663,10 +652,10 @@ return view.extend({
 								b.disabled = true;
 								dom.content(out, E('em', {}, _('Applying…')));
 								saveAnswers(ans)
-									.then(function () { return fs.write(STAGING, text); })
-									.then(function () { return fs.exec(CONFCTL, ['apply']); })
-									.then(function (res) { say(out, res.code === 0, (res.stdout || '') + (res.stderr || '')); })
-									.catch(function (e) { say(out, false, (e.stdout || '') + (e.stderr || '') || String(e)); })
+									.then(function () { return fs.write(shared.STAGING, text); })
+									.then(function () { return fs.exec(shared.CONFCTL, ['apply']); })
+									.then(function (res) { shared.say(out, res.code === 0, (res.stdout || '') + (res.stderr || '')); })
+									.catch(function (e) { shared.say(out, false, (e.stdout || '') + (e.stderr || '') || String(e)); })
 									.finally(function () { b.disabled = false; });
 							}
 						}, _('Replace and apply'))
@@ -676,7 +665,7 @@ return view.extend({
 		}, _('Apply without switching on'));
 
 		function refreshCfg() {
-			return fs.exec(CONFCTL, ['read']).then(function (res) {
+			return fs.exec(shared.CONFCTL, ['read']).then(function (res) {
 				cfgText = res.code === 0 ? (res.stdout || '') : '';
 				cfg = gen.parseConfig(cfgText);
 				hasCfg = cfgText.trim().length > 0;
@@ -691,21 +680,21 @@ return view.extend({
 				var b = ev.target;
 				var ans = collect();
 				if (!ans.extraDomains.length) {
-					say(out, false, _('Add at least one site first.'));
+					shared.say(out, false, _('Add at least one site first.'));
 					return;
 				}
 				b.disabled = true;
-				fs.exec(CONFCTL, ['read'])
+				fs.exec(shared.CONFCTL, ['read'])
 					.then(function (res) {
 						if (res.code !== 0) throw new Error((res.stdout || '') + (res.stderr || ''));
 						var next = gen.addSiteRules(res.stdout || '', ans.extraDomains, { group: ans.extraGroup });
 						if (next === (res.stdout || '')) {
-							say(out, true, _('Every one of these sites is already in the config for that group.'));
+							shared.say(out, true, _('Every one of these sites is already in the config for that group.'));
 							return;
 						}
 						preview.value = next;
 						previewKind = 'quick';
-						say(out, true, _('Rules are inserted before the first catch-all rule; the rest of the file is untouched. Review the result below, then confirm.'));
+						shared.say(out, true, _('Rules are inserted before the first catch-all rule; the rest of the file is untouched. Review the result below, then confirm.'));
 						ui.showModal(_('Add sites to current configuration'), [
 							E('p', {}, [ _('This adds %d site(s) to the rules of the installed config.yaml, sending them to "%s". The current file is backed up first, and nothing is installed unless mihomo accepts the result.')
 								.format(ans.extraDomains.length, ans.extraGroup) ]),
@@ -719,19 +708,19 @@ return view.extend({
 									'click': function () {
 										ui.hideModal();
 										dom.content(out, E('em', {}, _('Applying…')));
-										fs.write(STAGING, next)
-											.then(function () { return fs.exec(CONFCTL, ['apply']); })
+										fs.write(shared.STAGING, next)
+											.then(function () { return fs.exec(shared.CONFCTL, ['apply']); })
 											.then(function (r) {
-												say(out, r.code === 0, (r.stdout || '') + (r.stderr || ''));
+												shared.say(out, r.code === 0, (r.stdout || '') + (r.stderr || ''));
 												return refreshCfg();
 											})
-											.catch(function (e) { say(out, false, (e.stdout || '') + (e.stderr || '') || String(e.message || e)); });
+											.catch(function (e) { shared.say(out, false, (e.stdout || '') + (e.stderr || '') || String(e.message || e)); });
 									}
 								}, _('Add and apply'))
 							])
 						]);
 					})
-					.catch(function (e) { say(out, false, String(e.message || e)); })
+					.catch(function (e) { shared.say(out, false, String(e.message || e)); })
 					.finally(function () { b.disabled = false; });
 			}
 		}, _('Add to current config only'));
@@ -749,14 +738,14 @@ return view.extend({
 				refreshCfg()
 					.then(function () {
 						if (!hasCfg) {
-							say(out, false, _('config.yaml could not be read.'));
+							shared.say(out, false, _('config.yaml could not be read.'));
 							return;
 						}
 						applyAnswers(self.answersFromConfig(cfg));
 						showBanner('config');
-						say(out, true, _('Fields reloaded from the installed config.yaml.'));
+						shared.say(out, true, _('Fields reloaded from the installed config.yaml.'));
 					})
-					.catch(function (e) { say(out, false, String(e.message || e)); })
+					.catch(function (e) { shared.say(out, false, String(e.message || e)); })
 					.finally(function () { b.disabled = false; });
 			}
 		}, _('Reload from config.yaml'));
@@ -809,7 +798,7 @@ return view.extend({
 				return Promise.resolve();
 			}
 			log(_('Testing how this router can intercept traffic…'));
-			return fs.exec(FW, ['selftest']).catch(function () { return null; }).then(function (r) {
+			return fs.exec(shared.FW, ['selftest']).catch(function () { return null; }).then(function (r) {
 				var ok = r && r.code === 0 && /Recommended mode: tproxy/.test(r.stdout || '');
 				/* no answer at all (no socat): not kept, so it is asked again */
 				var sure = r && (r.code === 0 || r.code === 1);
@@ -867,8 +856,8 @@ return view.extend({
 				.then(function () { ans = collect(); log(_('Saving your answers…')); return saveAnswers(ans); })
 				.then(function () {
 					log(_('Writing and checking the configuration…'));
-					return fs.write(STAGING, gen.generate(buildOptions(ans)))
-						.then(function () { return fs.exec(CONFCTL, ['apply']); })
+					return fs.write(shared.STAGING, gen.generate(buildOptions(ans)))
+						.then(function () { return fs.exec(shared.CONFCTL, ['apply']); })
 						.then(function (r) {
 							if (r.code !== 0) throw { msg: _('mihomo did not accept the configuration; nothing was changed.'), raw: (r.stdout || '') + (r.stderr || '') };
 						});
@@ -1062,7 +1051,7 @@ return view.extend({
 			E('h2', {}, [
 				_('Setup wizard'),
 				E('span', { 'style': 'font-size:55%;font-weight:normal;opacity:0.6;margin-left:8px' },
-					'ui ' + UI_VERSION)
+					'ui ' + shared.UI_VERSION)
 			]),
 			E('div', { 'class': 'cbi-map-descr' },
 				_('Three short steps: your VPN, what goes through it, switch on.')),

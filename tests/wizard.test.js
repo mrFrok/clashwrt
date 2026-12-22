@@ -63,20 +63,32 @@ var uci = {
 };
 var dom = { content: function (n, k) { n.children = []; if (n.tagName === 'select') { n.options = []; n.value = ''; } n.append(k); } };
 var gen = L.gen();
-var power = { set: function () { return Promise.resolve({ ok: true }); } };
 var modals = [];
+var fsStub = {
+	exec: function (cmd, args) {
+		if (args && args[0] === 'subfetch')
+			return Promise.resolve({ code: 0, stdout: SUB });
+		return Promise.resolve({ code: 0, stdout: '' });
+	},
+	write: function (path, text) { written = text; return Promise.resolve(); }
+};
+var power = {
+	set: function () { return Promise.resolve({ ok: true }); },
+	describe: function (e) {
+		if (!e) return '';
+		if (e.stdout || e.stderr) return (e.stdout || '') + (e.stderr || '');
+		return String(e.message || e);
+	}
+};
+var shared = L.load('clashwrt/shared.js', {
+	baseclass: L.baseclass, fs: fsStub, dom: dom, gen: gen, power: power,
+	_: function (s) { return s; }
+});
 var view = L.load('view/clashwrt/setup-wizard.js', {
 	view: { extend: function (o) { return o; } },
-	fs: {
-		exec: function (cmd, args) {
-			if (args && args[0] === 'subfetch')
-				return Promise.resolve({ code: 0, stdout: SUB });
-			return Promise.resolve({ code: 0, stdout: '' });
-		},
-		write: function (path, text) { written = text; return Promise.resolve(); }
-	},
+	fs: fsStub,
 	ui: { showModal: function (title) { modals.push(title); }, hideModal: function () {} },
-	uci: uci, dom: dom, gen: gen, power: power,
+	uci: uci, dom: dom, gen: gen, power: power, shared: shared,
 	_: function (s) { return s; }
 });
 

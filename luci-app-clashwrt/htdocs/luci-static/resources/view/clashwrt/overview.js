@@ -9,12 +9,7 @@
 'require clashwrt.generator as gen';
 'require clashwrt.power as power';
 'require clashwrt.maint as maint';
-
-var UI_VERSION = '1.9.7';
-var SETCTL = '/usr/libexec/clashwrt/setctl.sh';
-
-var CONFCTL = '/usr/libexec/clashwrt/confctl.sh';
-var STAGING = '/tmp/clashwrt-staging';
+'require clashwrt.shared as shared';
 
 var CSS =
 	'.cw-row{display:flex;align-items:flex-start;gap:12px;padding:10px 0;border-bottom:1px solid rgba(128,128,128,.25)}' +
@@ -32,19 +27,12 @@ function settingsUrl() {
 		: '#';
 }
 
-function say(node, ok, text) {
-	dom.content(node, text ? E('div', {
-		'class': ok ? 'alert-message success' : 'alert-message warning',
-		'style': 'white-space:pre-wrap;margin:8px 0 0 0'
-	}, [ text ]) : '');
-}
-
 return view.extend({
 	load: function () {
 		return Promise.all([
 			uci.load('clashwrt'),
 			power.status(),
-			fs.exec(CONFCTL, ['read']).catch(function () { return { code: 1, stdout: '' }; }),
+			fs.exec(shared.CONFCTL, ['read']).catch(function () { return { code: 1, stdout: '' }; }),
 			maint.load()
 		]);
 	},
@@ -109,7 +97,7 @@ return view.extend({
 		}
 
 		function showResult(ok, text) {
-			say(out, ok, text);
+			shared.say(out, ok, text);
 		}
 
 		function act(target, on) {
@@ -160,12 +148,8 @@ return view.extend({
 			'click': function () {
 				setBusy(true);
 				dom.content(out, E('em', {}, _('Restarting mihomo…')));
-				fs.exec('/etc/init.d/mihomo', ['restart']).then(function (res) {
-					var text = ((res.stdout || '') + (res.stderr || '')).trim();
-					showResult(res.code === 0, text || (res.code === 0 ? _('mihomo restarted.') : _('No output.')));
-				}).catch(function (e) {
-					showResult(false, power.describe(e));
-				}).then(function () {
+				shared.restartCore().then(function (r) {
+					showResult(r.ok, r.text);
 					return power.status();
 				}).then(function (s) {
 					busy = false;
@@ -200,29 +184,23 @@ return view.extend({
 		});
 		var siteGroup = E('select', { 'class': 'cbi-input-select', 'style': 'margin-left:6px' });
 
-		function fillGroups(text) {
-			var names = ['Proxy', 'DIRECT'];
-			try {
-				gen.parseConfig(text).groups.forEach(function (n) {
-					if (n !== gen.UDP_GROUP && n !== gen.AUTO_UDP_GROUP && names.indexOf(n) < 0) names.push(n);
-				});
-			} catch (e) { /* keep the two that always exist */ }
-			dom.content(siteGroup, names.map(function (n) { return E('option', { 'value': n }, [ n ]); }));
+		function fillGroups(text, keep) {
+			shared.fillSiteGroups(siteGroup, text, keep);
 		}
 		fillGroups(cfgText);
 
 		function addSite() {
 			var d = gen.siteDomains(siteInput.value);
 			if (!d.length) {
-				say(out, false, _('Not recognised as a site — enter a URL, a hostname, or a service name.'));
+				shared.say(out, false, _('Not recognised as a site — enter a URL, a hostname, or a service name.'));
 				return;
 			}
 			var group = siteGroup.value || 'Proxy';
-			fs.exec(CONFCTL, ['read']).then(function (res) {
+			fs.exec(shared.CONFCTL, ['read']).then(function (res) {
 				if (res.code !== 0) throw new Error(power.describe(res));
 				var next = gen.addSiteRules(res.stdout || '', d, { group: group });
 				if (next === (res.stdout || '')) {
-					say(out, true, _('Every one of these sites is already in the config for that group.'));
+					shared.say(out, true, _('Every one of these sites is already in the config for that group.'));
 					return;
 				}
 				ui.showModal(_('Add sites to current configuration'), [
@@ -237,20 +215,20 @@ return view.extend({
 							'click': function () {
 								ui.hideModal();
 								dom.content(out, E('em', {}, _('Applying…')));
-								fs.write(STAGING, next)
-									.then(function () { return fs.exec(CONFCTL, ['apply']); })
+								fs.write(shared.STAGING, next)
+									.then(function () { return fs.exec(shared.CONFCTL, ['apply']); })
 									.then(function (r) {
-										say(out, r.code === 0, (r.stdout || '') + (r.stderr || ''));
+										shared.say(out, r.code === 0, (r.stdout || '') + (r.stderr || ''));
 										if (r.code === 0) siteInput.value = '';
-										return fs.exec(CONFCTL, ['read']);
+										return fs.exec(shared.CONFCTL, ['read']);
 									})
-									.then(function (r) { if (r && r.code === 0) fillGroups(r.stdout || ''); })
-									.catch(function (e) { say(out, false, power.describe(e)); });
+									.then(function (r) { if (r && r.code === 0) fillGroups(r.stdout || '', siteGroup.value); })
+									.catch(function (e) { shared.say(out, false, power.describe(e)); });
 							}
 						}, _('Add and apply'))
 					])
 				]);
-			}).catch(function (e) { say(out, false, String(e.message || e)); });
+			}).catch(function (e) { shared.say(out, false, String(e.message || e)); });
 		}
 
 		siteInput.addEventListener('keydown', function (ev) {
@@ -480,7 +458,7 @@ return view.extend({
 		}
 
 		function refreshBypass() {
-			return fs.exec(SETCTL, ['status']).then(function (r) {
+			return fs.exec(shared.SETCTL, ['status']).then(function (r) {
 				if (r.code !== 0) throw new Error(power.describe(r));
 				var b = power.bypassLine((r && r.stdout) || '');
 				var label = _('Kernel bypass:') + ' ';
@@ -547,7 +525,7 @@ return view.extend({
 			E('style', {}, CSS),
 			E('h2', {}, [
 				_('ClashWrt'),
-				E('span', { 'style': 'font-size:55%;font-weight:normal;opacity:0.6;margin-left:8px' }, 'ui ' + UI_VERSION)
+				E('span', { 'style': 'font-size:55%;font-weight:normal;opacity:0.6;margin-left:8px' }, 'ui ' + shared.UI_VERSION)
 			]),
 			E('div', { 'class': 'cbi-map-descr' }, _('Status, switches and maintenance. Settings are in the tabs above.')),
 			/* Nothing set up yet: lead with the one thing left to do. The
