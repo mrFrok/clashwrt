@@ -224,7 +224,7 @@ function buildStorage() {
 			statusArgs: [ 'core-where' ],
 			fromStatus: function (st) {
 				var profiles = [ 'tiny-upx', 'tiny', 'lightweight', 'full' ];
-				var profile = profiles.indexOf(st.profile) >= 0 ? st.profile : 'full';
+				var profile = profiles.indexOf(st.profile) >= 0 ? st.profile : 'lightweight';
 				return {
 					value: st.core === 'meow' ? 'meow:' + profile : 'mihomo',
 					text: st.core === 'meow' ? 'meow-openwrt ' + profile : 'mihomo'

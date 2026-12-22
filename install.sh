@@ -33,7 +33,7 @@ SKIP_CORE="${SKIP_CORE:-0}"
 WANT_STORE="${CORE_STORE:-}"
 case "$WANT_STORE" in ''|flash|gz|ram) ;; *) echo "[x] CORE_STORE must be flash, gz or ram, not '$WANT_STORE'" >&2; exit 1 ;; esac
 # Which core, likewise: mihomo, or meow-openwrt (a mihomo-compatible core in
-# Rust, 4-20 MB, as an OpenWrt package) in one of its profiles (tiny-upx,
+# Rust, 4-18 MB, as an OpenWrt package) in one of its profiles (tiny-upx,
 # tiny, lightweight or full):
 #   wget -qO- .../install.sh | CORE_TYPE=meow MEOW_PROFILE=tiny sh
 WANT_TYPE="${CORE_TYPE:-}"
@@ -234,9 +234,10 @@ case "$_fs" in overlay\ *)
 	_fs="$(awk -v m="$_mp" '$2 == m { t = $3 " " $4 } END { print t }' /proc/mounts 2>/dev/null)"
 	;;
 esac
-# meow-openwrt's profiles unpacked. Current releases (v0.32): tiny up to
-# ~11.1 MB, tiny-upx ~3.9 MB (UPX-packed), lightweight ~11.9 MB, full
-# ~18.4 MB on the biggest arch (mipsel), plus about 1 MB margin. A Rust
+# meow-openwrt's profiles unpacked. Current release (owrt-v0.32.0-1)
+# Installed-Size max on mipsel: tiny-upx 3,903,824 B, tiny 11,037,280 B,
+# lightweight 11,891,364 B, full 18,394,476 B. Thresholds below round those
+# up to whole MiB with a margin of about 1-2.5 MiB for package overhead. A Rust
 # binary packs worse than Go's, so three quarters on a compressing flash;
 # tiny-upx is already compressed, so it keeps its full size.
 MEOW_TINY_UPX_KB=5120
@@ -285,11 +286,11 @@ CHANNEL="$CUR_CHANNEL"
 	"release|$(t 'the latest release (checked against its SHA-256)' 'последний релиз (с проверкой SHA-256)')" \
 	"main|$(t 'the development branch (newest, unchecked)' 'ветка разработки (самое новое, без проверки)')")"
 
-# Which core. meow-openwrt full is the default for a fresh install where it
-# has a build; mihomo stays for platforms meow does not build and for any
-# existing install, unless the user chooses another core. Asked in the quick
-# mode too, like where the core goes: it is the program that carries all the
-# traffic.
+# Which core. meow-openwrt lightweight is the default for a fresh install
+# where it fits (falling back to the smaller builds if it does not); mihomo
+# stays for platforms meow does not build and for any existing install, unless
+# the user chooses another core. Asked in the quick mode too, like where the
+# core goes: it is the program that carries all the traffic.
 select_core() {
 	CORE_TYPE="$CUR_TYPE"
 	MEOW_PROFILE=""
@@ -319,7 +320,7 @@ select_core() {
 	elif [ "$MEOW_OK" = 1 ] && [ "$_mihomo_ok" = 1 ]; then
 		CORE_TYPE="$(QUICK=0 ask "$(t 'Which proxy core?' 'Какое ядро прокси?')" "$_rec" \
 			"mihomo|$(t 'mihomo: the reference core, every protocol, about 55 MB' 'mihomo: эталонное ядро, все протоколы, около 55 МБ')" \
-			"meow|$(t 'meow-openwrt: mihomo-compatible, in Rust, 11-17 MB on flash and little RAM; recommended' 'meow-openwrt: совместимо с mihomo, на Rust, 11-17 МБ на флеше и мало RAM; рекомендуется')")"
+			"meow|$(t 'meow-openwrt: mihomo-compatible, in Rust, 4-18 MB on flash and little RAM; recommended' 'meow-openwrt: совместимо с mihomo, на Rust, 4-18 МБ на флеше и мало RAM; рекомендуется')")"
 	elif [ "$MEOW_OK" = 1 ]; then
 		[ "$INTERACTIVE" = 1 ] && [ "$CUR_TYPE" = mihomo ] &&
 			echo "  $(t 'mihomo does not fit on this router; installing meow-openwrt' 'mihomo не помещается на этот роутер; ставится meow-openwrt')" > /dev/tty
@@ -339,6 +340,10 @@ select_core() {
 		if [ "$CUR_TYPE" = meow ] && [ "$HAVE_CORE" = 1 ] && [ -n "$CUR_PROFILE" ]; then
 			case " $_opts " in *" $CUR_PROFILE "*) ;; *) _opts="$_opts $CUR_PROFILE" ;; esac
 			_rec="$CUR_PROFILE"
+		else
+			# new installs (or no recorded profile) prefer lightweight when it
+			# fits; otherwise keep the largest smaller build that fits
+			case " $_opts " in *" lightweight "*) _rec=lightweight ;; esac
 		fi
 		if [ -n "$WANT_PROFILE" ]; then
 			case " $_opts " in *" $WANT_PROFILE "*) ;; *) die "MEOW_PROFILE=$WANT_PROFILE does not fit: $(mb "$FLASH_KB") of flash is free" ;; esac

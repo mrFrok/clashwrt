@@ -30,6 +30,7 @@ mkpkg() {
 TSHA="$(mkpkg meow-tiny)"
 USHA="$(mkpkg meow-tiny-upx)"
 FSHA="$(mkpkg meow-full)"
+LSHA="$(mkpkg meow)"
 
 cat > "$TMP/bin/curl" <<'X'
 #!/bin/sh
@@ -41,7 +42,7 @@ out() { if [ -n "$o" ]; then cat "$1" > "$o"; else cat "$1"; fi; }
 case "$u" in
 */mrFrok/meow-openwrt/releases/latest) printf '{\n  "tag_name": "owrt-v0.29.0-1"\n}\n' ;;
 */repos/mrFrok/meow-openwrt/releases/tags/*)
-	printf '{\n  "assets": [\n    {\n      "name": "meow-tiny_0.29.0-1_aarch64_cortex-a53.ipk",\n      "digest": "sha256:%s"\n    },\n    {\n      "name": "meow-tiny-upx_0.29.0-1_aarch64_cortex-a53.ipk",\n      "digest": "sha256:%s"\n    },\n    {\n      "name": "meow-full_0.29.0-1_aarch64_cortex-a53.ipk",\n      "digest": "sha256:%s"\n    }\n  ]\n}\n' "${TDIG:-$TSHA}" "$USHA" "$FSHA" ;;
+	printf '{\n  "assets": [\n    {\n      "name": "meow-tiny_0.29.0-1_aarch64_cortex-a53.ipk",\n      "digest": "sha256:%s"\n    },\n    {\n      "name": "meow-tiny-upx_0.29.0-1_aarch64_cortex-a53.ipk",\n      "digest": "sha256:%s"\n    },\n    {\n      "name": "meow-full_0.29.0-1_aarch64_cortex-a53.ipk",\n      "digest": "sha256:%s"\n    },\n    {\n      "name": "meow_0.29.0-1_aarch64_cortex-a53.ipk",\n      "digest": "sha256:%s"\n    }\n  ]\n}\n' "${TDIG:-$TSHA}" "$USHA" "$FSHA" "$LSHA" ;;
 */repos/MetaCubeX/mihomo/releases/*)
 	printf '{\n  "tag_name": "v1.19.99",\n  "assets": [\n    {\n      "name": "mihomo-linux-arm64-v1.19.99.gz",\n      "digest": "sha256:%s"\n    }\n  ]\n}\n' "$MSHA" ;;
 */releases/download/*/*.ipk)
@@ -90,7 +91,7 @@ echo "Filesystem 1K-blocks Used Available Use% Mounted on"
 echo "tmpfs 2097152 $((2097152 - free)) $free 1% $mp"
 X
 chmod +x "$TMP/bin/"*
-export PATH="$TMP/bin:$PATH" UCI_DB="$TMP/db" SRV="$TMP/srv" TSHA USHA FSHA MSHA \
+export PATH="$TMP/bin:$PATH" UCI_DB="$TMP/db" SRV="$TMP/srv" TSHA USHA FSHA LSHA MSHA \
 	CLASHWRT_BIN_DIR="$TMP/core" CLASHWRT_CORE_INIT="$TMP/no-init" CLASHWRT_STORE_DIR="$TMP/store" \
 	CLASHWRT_TMPDIR="$TMP/work" CLASHWRT_PKG_ROOT="$TMP/pkg" CLASHWRT_PKG=ipk \
 	MIHOMO_ARCH=arm64 MEOW_ARCH=aarch64_cortex-a53 DF_FREE=1048576
@@ -186,6 +187,12 @@ eq "status: tiny-upx profile" tiny-upx "$(st profile)"
 out="$(DF_FREE=10 upd core-use meow tiny-upx 2>&1)"; rc=$?
 [ "$rc" -eq 0 ] && pass "same-profile replacement works with tiny free space" || fail "same-profile replacement works with tiny free space ($out)"
 out="$(upd core-use meow full)" >/dev/null 2>&1
+# an explicit existing full profile stays full on core-install
+: > "$TMP/srv/urls"
+out="$(upd core-install)"
+grep -q '/owrt-v0.29.0-1/meow-full_0.29.0-1_aarch64_cortex-a53.ipk$' "$TMP/srv/urls" &&
+	pass "core-install keeps an existing full profile" || fail "core-install keeps an existing full profile ($(cat "$TMP/srv/urls"))"
+eq "and records full" full "$(uci get clashwrt.config.core_profile)"
 
 # an .apk is named the apk way (this release lists none, so it stops there)
 out="$(CLASHWRT_PKG=apk upd core-use meow tiny)"
@@ -244,9 +251,15 @@ eq "mihomo's binary is back" "$mihomo_hash" "$(sha256sum "$TMP/core/mihomo" 2>/d
 eq "core_type is still mihomo" mihomo "$(uci get clashwrt.config.core_type)"
 mv "$TMP/bin/opkg.real" "$TMP/bin/opkg"
 
-# core-use meow with no profile defaults to full, even when another profile
-# was recorded before
-uci set clashwrt.config.core_profile=lightweight
+# core-use meow with no profile defaults to lightweight, even when another
+# profile was recorded before
+uci set clashwrt.config.core_profile=full
 out="$(upd core-use meow)"
-eq "meow's default profile is full" full "$(uci get clashwrt.config.core_profile)"
+eq "meow's default profile is lightweight" lightweight "$(uci get clashwrt.config.core_profile)"
+[ -f "$TMP/pkg/usr/lib/opkg/info/meow.control" ] && pass "the lightweight package is installed" || fail "the lightweight package is installed"
+# core-install with no recorded profile also falls back to lightweight
+uci set clashwrt.config.core_profile=''
+out="$(upd core-install)"
+eq "missing core_profile falls back to lightweight" lightweight "$(uci get clashwrt.config.core_profile)"
+[ -f "$TMP/pkg/usr/lib/opkg/info/meow.control" ] && pass "and installs the lightweight package" || fail "and installs the lightweight package ($out)"
 finish

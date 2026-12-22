@@ -1,6 +1,6 @@
 #!/bin/sh
-# install.sh select_core: new installs default to meow-openwrt full where a
-# build exists; existing installs keep their core and profile; unsupported
+# install.sh select_core: new installs default to meow-openwrt lightweight
+# where it fits; existing installs keep their core and profile; unsupported
 # platforms use mihomo; explicit choices are kept.
 T="$(cd "$(dirname "$0")" && pwd)"
 . "$T/lib.sh"
@@ -28,7 +28,7 @@ setup() {
 
 setup; select_core
 eq "fresh supported install chooses meow" "meow" "$CORE_TYPE"
-eq "fresh supported install chooses full" "full" "$MEOW_PROFILE"
+eq "fresh supported install chooses lightweight" "lightweight" "$MEOW_PROFILE"
 
 setup; HAVE_CORE=1; CUR_TYPE=mihomo
 select_core
@@ -71,12 +71,19 @@ setup; HAVE_CORE=0; CUR_TYPE=meow; CUR_PROFILE=full; FLASH_KB=$((MEOW_TINY_UPX_K
 eq "dangling meow symlink on low flash falls back to mihomo" "mihomo" "$CORE_TYPE"
 eq "and does not inherit a stale meow profile" "" "$MEOW_PROFILE"
 
+setup; HAVE_CORE=1; CUR_TYPE=meow; CUR_PROFILE=full; FLASH_KB=262144; select_core
+eq "existing full stays full on roomy flash" "meow" "$CORE_TYPE"
+eq "without migrating to the new default" "full" "$MEOW_PROFILE"
+
 setup; HAVE_CORE=1; CUR_TYPE=meow; CUR_PROFILE=full; FLASH_KB=$((MEOW_LIGHT_KB + 100)); RAM_OK=0; select_core
 eq "existing full is kept when thresholds only offer lightweight" "meow" "$CORE_TYPE"
 eq "with its own profile" "full" "$MEOW_PROFILE"
 
 setup; HAVE_CORE=1; CUR_TYPE=meow; CUR_PROFILE=full; WANT_PROFILE=full; FLASH_KB=$((MEOW_LIGHT_KB + 100)); RAM_OK=0; select_core
 eq "explicit same profile is accepted on low flash" "full" "$MEOW_PROFILE"
+
+setup; WANT_PROFILE=full; select_core
+eq "explicit MEOW_PROFILE=full is kept" "full" "$MEOW_PROFILE"
 
 out="$(setup; WANT_PROFILE=full; FLASH_KB=$((MEOW_LIGHT_KB + 100)); RAM_OK=0; select_core 2>&1)"; rc=$?
 [ "$rc" -ne 0 ] && case "$out" in *"MEOW_PROFILE=full does not fit"*) true ;; *) false ;; esac &&

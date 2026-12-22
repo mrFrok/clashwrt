@@ -282,10 +282,12 @@ return view.extend({
 		if (meowCore)
 			MODES.auto_redirect = _('The core captures by itself (meow-openwrt)');
 		var meowSupported = !!(data && data[2] && data[2].code === 0);
+		var profiles = ['tiny-upx', 'tiny', 'lightweight', 'full'];
 		var curCoreType = uci.get('clashwrt', 'config', 'core_type') || 'mihomo';
-		var curCoreProfile = uci.get('clashwrt', 'config', 'core_profile') || 'full';
-		if (['tiny-upx', 'tiny', 'lightweight', 'full'].indexOf(curCoreProfile) < 0) curCoreProfile = 'full';
+		var uciProfile = uci.get('clashwrt', 'config', 'core_profile');
+		var curCoreProfile = profiles.indexOf(uciProfile) >= 0 ? uciProfile : 'lightweight';
 		var coreState = { present: true, type: curCoreType, profile: curCoreProfile };
+		var whereProfile = '';
 		var whereRes = data && data[3];
 		if (whereRes && whereRes.code === 0 && (whereRes.stdout || '').trim()) {
 			var whereText = whereRes.stdout || '';
@@ -293,12 +295,15 @@ return view.extend({
 			var profM = whereText.match(/^profile:\s*(\S+)/m);
 			var locM = whereText.match(/^location:\s*(\S+)/m);
 			if (coreM && (coreM[1] === 'mihomo' || coreM[1] === 'meow')) coreState.type = coreM[1];
-			if (profM && ['tiny-upx', 'tiny', 'lightweight', 'full'].indexOf(profM[1]) >= 0) coreState.profile = profM[1];
+			if (profM && profiles.indexOf(profM[1]) >= 0) { coreState.profile = profM[1]; whereProfile = profM[1]; }
 			if (locM) {
 				var locLine = (whereText.match(/^location:\s*(.*)$/m) || [])[1] || '';
 				coreState.present = locM[1] !== 'none' && !/^ram\s+0K\b/.test(locLine);
 			}
 		}
+		/* if UCI lost core_profile, keep the profile the installed package reports */
+		if (profiles.indexOf(uciProfile) < 0 && coreState.type === 'meow' && whereProfile)
+			curCoreProfile = whereProfile;
 		var showMeow = meowSupported || curCoreType === 'meow';
 		var coreSel = E('select', { 'class': 'cbi-input-select' }, [
 			E('option', { 'value': 'mihomo' }, [ _('mihomo') ]),

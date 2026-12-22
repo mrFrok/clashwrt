@@ -1283,7 +1283,7 @@ follow_core_mode() {
 
 meow_profile() {
 	case "${MEOW_PROFILE:-$(uci -q get clashwrt.config.core_profile)}" in
-		tiny-upx) echo tiny-upx ;; tiny) echo tiny ;; lightweight) echo lightweight ;; *) echo full ;;
+		tiny-upx) echo tiny-upx ;; tiny) echo tiny ;; full) echo full ;; *) echo lightweight ;;
 	esac
 }
 
@@ -1667,7 +1667,7 @@ do_core_use() {
 		meow)
 			case "${2:-}" in ""|tiny-upx|tiny|lightweight|full) ;; *) die "a meow-openwrt profile is tiny-upx, tiny, lightweight or full" ;; esac
 			CORE_TYPE=meow
-			MEOW_PROFILE="${2:-full}"
+			MEOW_PROFILE="${2:-lightweight}"
 			;;
 		*) die "usage: $0 core-use mihomo|meow [tiny-upx|tiny|lightweight|full]" ;;
 	esac

@@ -122,12 +122,12 @@ t('the installer placeholder does not pin its old DNS in the wizard', function (
 	assert.strictEqual(sel.value, gen.DEFAULT_DNS);
 });
 
-t('a supported fresh install defaults the wizard core to meow full', function () {
+t('a supported fresh install defaults the wizard core to meow lightweight', function () {
 	var shipped = require('fs').readFileSync(require('path').join(__dirname, '..', 'clashwrt', 'files', 'etc', 'config', 'clashwrt'), 'utf8');
 	var defType = (shipped.match(/option core_type '([^']+)'/) || [])[1];
 	var defProfile = (shipped.match(/option core_profile '([^']+)'/) || [])[1];
 	assert.strictEqual(defType, 'meow', 'shipped UCI default core');
-	assert.strictEqual(defProfile, 'full', 'shipped UCI default profile');
+	assert.strictEqual(defProfile, 'lightweight', 'shipped UCI default profile');
 	store.config = store.config || {};
 	store.config.core_type = defType;
 	store.config.core_profile = defProfile;
@@ -138,9 +138,31 @@ t('a supported fresh install defaults the wizard core to meow full', function ()
 	})[0];
 	assert.ok(sel, 'core selector offers meow');
 	assert.ok(sel.options.some(function (o) { return o.value === 'meow:tiny-upx'; }), 'and tiny-upx');
-	assert.strictEqual(sel.value, 'meow:full');
+	assert.strictEqual(sel.value, 'meow:lightweight');
 	delete store.config.core_type;
 	delete store.config.core_profile;
+});
+
+t('a meow config without core_profile falls back to lightweight', function () {
+	store.config = { core_type: 'meow' };
+	var p = view.render([ null, { code: 0, stdout: '# Placeholder written by the clashwrt installer.\nmode: rule\n' },
+		{ code: 0, stdout: 'aarch64_generic' }, { code: 0, stdout: 'core:      meow\nlocation:  flash 10000K\n' } ]);
+	var sel = p.find(function (e) {
+		return e.tagName === 'select' && e.options.some(function (o) { return o.value === 'meow:full'; });
+	})[0];
+	assert.strictEqual(sel.value, 'meow:lightweight');
+	delete store.config.core_type;
+});
+
+t('an installed meow profile is kept when UCI lost core_profile', function () {
+	store.config = { core_type: 'meow' };
+	var p = view.render([ null, { code: 0, stdout: '# Placeholder written by the clashwrt installer.\nmode: rule\n' },
+		{ code: 0, stdout: 'aarch64_generic' }, { code: 0, stdout: 'core:      meow\nprofile:   full\nlocation:  flash 10000K\n' } ]);
+	var sel = p.find(function (e) {
+		return e.tagName === 'select' && e.options.some(function (o) { return o.value === 'meow:full'; });
+	})[0];
+	assert.strictEqual(sel.value, 'meow:full');
+	delete store.config.core_type;
 });
 
 t('an unsupported platform hides the meow core choices', function () {
