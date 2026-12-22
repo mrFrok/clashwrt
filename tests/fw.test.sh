@@ -133,6 +133,17 @@ grep -q "cgroupv2" "$TMP/batch" && fail "no nft_socket: cgroups are left out" ||
 grep -qx "add rule inet clashwrt router meta mark set 3" "$TMP/batch" && pass "no nft_socket: the rest is still built" || fail "no nft_socket: the rest is still built"
 [ ! -e "$RUNDIR/router-cgroups" ] && pass "no nft_socket: no cgroup state to watch" || fail "no nft_socket: no cgroup state to watch"
 mkdir -p "$TMP/sysmod/nft_socket"; SYSMODULE="$TMP/sysmod"
+# no service cgroup exists yet: remember an empty state so a service starting
+# later is noticed by do_check and the watchdog
+mkdir -p "$TMP/emptycg"; CGROUP_ROOT="$TMP/emptycg"; router_bypass_cgroup="tailscale"
+apply_nft
+[ -e "$RUNDIR/router-cgroups" ] && [ ! -s "$RUNDIR/router-cgroups" ] &&
+	pass "nft_socket with no service cgroup yet: an empty state is remembered" ||
+	fail "nft_socket with no service cgroup yet: an empty state is remembered"
+mkdir -p "$TMP/emptycg/services/tailscale"
+[ "$(router_cgroup_state)" != "$(cat "$RUNDIR/router-cgroups")" ] &&
+	pass "a service starting later is noticed" || fail "a service starting later is noticed"
+CGROUP_ROOT="$TMP/cg"
 router_bypass_user="dnsmasq 123 nosuchuser d.smasq"; router_bypass_cgroup="/services/tailscale/ notrunning mihomo"
 bypass_net="10.0.0.0/8 192.168.0.0/16"
 apply_nft

@@ -709,9 +709,12 @@ build_router() {
 	done
 	# nft keeps the cgroup it found now, not the name: remembered, so that
 	# do_check can tell when a service has started or been restarted since.
-	# Empty when no nft_socket rule was emitted: then there is nothing to watch.
-	cg="$(router_cgroup_state)"
-	[ -n "$cg" ] && mkdir -p "$RUNDIR" 2>/dev/null && echo "$cg" > "$RUNDIR/router-cgroups"
+	# Written even when empty: a service that is not running yet gets its rule
+	# on the next check once it starts. Without nft_socket there is no rule to
+	# watch, and no state file.
+	if have_nft_socket; then
+		mkdir -p "$RUNDIR" 2>/dev/null && router_cgroup_state > "$RUNDIR/router-cgroups"
+	fi
 
 	case "$set_mode" in
 		exclude) nb add rule $TABLE router ip daddr @bypass4 return ;;
