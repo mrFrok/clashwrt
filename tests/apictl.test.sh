@@ -49,6 +49,8 @@ grep -qx 'http://127.0.0.1:9090/proxies/%d0%90%d0%b2%d1%82%d0%be%20%50%72%6f%78%
 grep -qx '{"name":"node \\"1\\""}' "$LOG" && pass "a quote in a node name is escaped" || fail "a quote in a node name is escaped ($(cat "$LOG"))"
 
 eq "delay" '{"a":120}' "$(sh "$L/apictl.sh" delay Proxy)"
+grep -q 'url=%68%74%74%70%73%3a%2f%2f%77%77%77%2e%67%6f%6f%67%6c%65%2e%63%6f%6d%2f%67%65%6e%65%72%61%74%65%5f%32%30%34' "$LOG" &&
+	pass "delay defaults to Google's generate_204" || fail "delay defaults to Google's generate_204 ($(cat "$LOG"))"
 
 out="$(DOWN=1 sh "$L/apictl.sh" proxies 2>&1)"; rc=$?
 [ "$rc" != 0 ] && case "$out" in *"did not answer"*) true ;; *) false ;; esac && pass "a core that is down says so" || fail "a core that is down says so ($out)"

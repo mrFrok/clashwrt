@@ -52,7 +52,10 @@ FLAP_WINDOW=600
 RESET_GRACE=30
 RETEST_EVERY=60
 
-DEFAULT_URLS="https://www.google.com/generate_204 http://cp.cloudflare.com/generate_204"
+# Both endpoints must answer exactly 204 over HTTPS: a captive portal or
+# redirect is not a healthy path. Cloudflare is the fallback for networks
+# where Google is blocked or throttled.
+DEFAULT_URLS="https://www.google.com/generate_204 https://cp.cloudflare.com/generate_204"
 
 log() { logger -t "$NAME" "watchdog: $*"; return 0; }
 

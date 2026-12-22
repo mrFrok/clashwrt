@@ -207,7 +207,8 @@ config clashwrt 'config'
 	# Seconds a probe waits for an answer.
 	option watchdog_timeout '5'
 
-	# URLs that answer HTTP 204. Defaults to three well-known ones;
-	# watchdog_url is tried through the proxy, watchdog_ctl_url out of the WAN.
+	# URLs that answer HTTP 204. Defaults to Google's generate_204, then
+	# Cloudflare's; watchdog_url is tried through the proxy, watchdog_ctl_url
+	# directly out of the WAN.
 	# list watchdog_url 'https://www.google.com/generate_204'
 	# list watchdog_ctl_url 'https://www.google.com/generate_204'

@@ -177,6 +177,8 @@ t('autoBest adds url-test groups first in Proxy and ProxyUDP', function () {
 	assert.ok(/- name: Proxy\n    type: select\n    proxies:\n      - Auto\n/.test(y));
 	assert.ok(/- name: ProxyUDP\n    type: select\n    proxies:\n      - 'Auto UDP'\n      - H1\n/.test(y));
 	assert.ok(/- name: Auto UDP\n    type: url-test[\s\S]*?proxies:\n      - H1\n/.test(y));
+	assert.ok(y.indexOf('url: https://www.google.com/generate_204') > 0);
+	assert.strictEqual(y.indexOf('gstatic'), -1);
 	assert.strictEqual(gen.parseConfig(y).autoBest, true);
 	var off = gen.generate({ proxies: proxies, mode: 'tproxy', routing: 'direct_except_list', autoBest: false });
 	assert.deepStrictEqual(gen.groupNames(off.split('\n')), ['Proxy', 'AI']);

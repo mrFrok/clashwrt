@@ -30,6 +30,11 @@ eq "urlenc: cyrillic" "%d0%9f%d1%80%d0%b8" "$(urlenc 'При')"
 eq "urlenc: reserved characters" "%2f%3f%26%3d%23%25" "$(urlenc '/?&=#%')"
 eq "urlenc: empty" "" "$(urlenc '')"
 
+# default probes: Google over HTTPS first, Cloudflare as fallback; no gstatic
+eq "default probes use Google with Cloudflare fallback" \
+	"https://www.google.com/generate_204 https://cp.cloudflare.com/generate_204" "$DEFAULT_URLS"
+case "$DEFAULT_URLS" in *gstatic*) fail "default probes do not use gstatic" ;; *) pass "default probes do not use gstatic" ;; esac
+
 # ---- tick ----
 FLAG="$CLASHWRT_RUNDIR/autobypass"
 now() { echo "$T_NOW"; }
