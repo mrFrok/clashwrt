@@ -56,6 +56,85 @@ apply_nft
 grep -q 'mangle iifname != { "br-lan", "br-guest", "iot0" } return' "$TMP/batch" &&
 	pass "every LAN is intercepted" || fail "every LAN is intercepted"
 
+# replies to connections that came in from outside, and the router itself
+lan_device=br-lan; resolve_devices; mode=tun
+apply_nft
+grep -q "mangle ct direction reply ct status dnat return" "$TMP/batch" && pass "replies of port-forwarded connections are not steered" || fail "replies of port-forwarded connections are not steered"
+grep -q "mangle fib daddr type { local, broadcast, anycast, multicast } return" "$TMP/batch" && pass "the router's own addresses are not steered" || fail "the router's own addresses are not steered"
+
+# marks and DSCP classes that stay out of the proxy
+MIHOMO_CONF="$TMP/config.yaml"
+printf "dns:\n  enable: true\n" > "$MIHOMO_CONF"
+bypass_mark="0x08000000/0x08000000 7"; bypass_dscp="4 8"
+apply_nft
+grep -q "mangle meta mark and 0x08000000 == 0x08000000 return" "$TMP/batch" && pass "bypass_mark with a mask" || fail "bypass_mark with a mask"
+grep -q "mangle meta mark 7 return" "$TMP/batch" && pass "bypass_mark, a plain value" || fail "bypass_mark, a plain value"
+grep -q "mangle ip dscp { 4,8 } return" "$TMP/batch" && pass "bypass_dscp" || fail "bypass_dscp"
+printf "dns:\n  enable: true\n  enhanced-mode: fake-ip\n  fake-ip-range: 198.18.0.1/16\n" > "$MIHOMO_CONF"
+eq "fake-ip range as a network" "198.18.0.0/16" "$(fake_ip_net)"
+apply_nft
+grep -q "mangle ip dscp { 4,8 } ip daddr != 198.18.0.0/16 return" "$TMP/batch" && pass "a fake-ip address is never bypassed by DSCP" || fail "a fake-ip address is never bypassed by DSCP"
+printf "dns:\n  enhanced-mode: fake-ip\n  fake-ip-range: 10.200.3.9/20\n" > "$MIHOMO_CONF"
+eq "fake-ip range, an odd prefix" "10.200.0.0/20" "$(fake_ip_net)"
+printf "dns:\n  enhanced-mode: redir-host\n" > "$MIHOMO_CONF"
+eq "no fake-ip, no range" "" "$(fake_ip_net)"
+bypass_mark=""; bypass_dscp=""; bypass_port=""
+apply_nft
+grep -q "dscp\|meta mark and" "$TMP/batch" && fail "none set: no rules" || pass "none set: no rules"
+
+# ports that go direct, for both protocols or one
+bypass_port="3389 udp:53 tcp:5000-5100"
+apply_nft
+grep -q "mangle tcp dport { 3389,5000-5100 } return" "$TMP/batch" && pass "bypass_port, TCP" || fail "bypass_port, TCP"
+grep -q "mangle udp dport { 3389,53 } return" "$TMP/batch" && pass "bypass_port, UDP" || fail "bypass_port, UDP"
+printf "dns:\n  enhanced-mode: fake-ip\n" > "$MIHOMO_CONF"
+apply_nft
+grep -q "mangle tcp dport { 3389,5000-5100 } ip daddr != 198.18.0.0/16 return" "$TMP/batch" && pass "bypass_port leaves fake-ip addresses to the proxy" || fail "bypass_port leaves fake-ip addresses to the proxy"
+bypass_port=""
+
+# the router's own traffic
+router_proxy=0
+apply_nft
+grep -q "clashwrt router" "$TMP/batch" && fail "router_proxy off: no chain" || pass "router_proxy off: no chain"
+router_proxy=1; mode=tproxy; tproxy_port=7894
+apply_nft
+grep -q "clashwrt router" "$TMP/batch" && fail "router_proxy without a tun: no chain" || pass "router_proxy without a tun: no chain"
+mode=tun
+mkdir -p "$TMP/cg/services/tailscale"
+printf "root:x:0:0:root:/root:/bin/ash\ndnsmasq:x:453:453:dnsmasq:/var/run/dnsmasq:/bin/false\n" > "$TMP/passwd"
+CGROUP_ROOT="$TMP/cg"; CLASHWRT_PASSWD="$TMP/passwd"
+# without the kernel module for it, no cgroup rule at all (nft would refuse the lot)
+SYSMODULE="$TMP/nomodules"; modprobe() { return 1; }
+router_bypass_cgroup="tailscale"
+apply_nft
+grep -q "cgroupv2" "$TMP/batch" && fail "no nft_socket: cgroups are left out" || pass "no nft_socket: cgroups are left out"
+grep -qx "add rule inet clashwrt router meta mark set 3" "$TMP/batch" && pass "no nft_socket: the rest is still built" || fail "no nft_socket: the rest is still built"
+mkdir -p "$TMP/sysmod/nft_socket"; SYSMODULE="$TMP/sysmod"
+router_bypass_user="dnsmasq 123 nosuchuser d.smasq"; router_bypass_cgroup="/services/tailscale/ notrunning"
+bypass_net="10.0.0.0/8 192.168.0.0/16"
+apply_nft
+grep -q "add chain inet clashwrt router { type route hook output priority mangle ; }" "$TMP/batch" && pass "router chain on the output hook, type route" || fail "router chain on the output hook, type route"
+grep -q "router meta mark 2 return" "$TMP/batch" && pass "mihomo's own sockets are left alone" || fail "mihomo's own sockets are left alone"
+grep -q "router ip daddr { 10.0.0.0/8,192.168.0.0/16 } return" "$TMP/batch" && pass "bypass_net applies to the router" || fail "bypass_net applies to the router"
+grep -q "router meta skuid { 453,123 } return" "$TMP/batch" && pass "users by name and by number, unknown ones dropped" || fail "users by name and by number, unknown ones dropped"
+grep -q "router socket cgroupv2 level 2 \"services/tailscale\" return" "$TMP/batch" && pass "a running service is bypassed" || fail "a running service is bypassed"
+grep -q "notrunning" "$TMP/batch" && fail "a service without a cgroup is skipped" || pass "a service without a cgroup is skipped"
+grep -qx "add rule inet clashwrt router meta mark set 3" "$TMP/batch" && pass "what is left goes to the tun" || fail "what is left goes to the tun"
+grep -q "router udp sport 68 udp dport 67 return" "$TMP/batch" && pass "the router DHCP client is left alone" || fail "the router DHCP client is left alone"
+RUNDIR="$TMP/run"; mkdir -p "$RUNDIR" "$TMP/cg/services/mihomo"
+apply_nft
+grep -q "router socket cgroupv2 level 2 \"services/mihomo\" return" "$TMP/batch" && pass "the core service is left alone as well" || fail "the core service is left alone as well"
+eq "the services found are remembered" "$(router_cgroup_state)" "$(cat "$RUNDIR/router-cgroups")"
+rmdir "$TMP/cg/services/tailscale"; mkdir "$TMP/cg/services/other" "$TMP/cg/services/tailscale"
+[ "$(router_cgroup_state)" != "$(cat "$RUNDIR/router-cgroups")" ] && pass "a restarted service is noticed" || fail "a restarted service is noticed"
+printf "dns:\n  enhanced-mode: fake-ip\n  fake-ip-range: 198.018.0.1/16\n" > "$MIHOMO_CONF"
+eq "fake-ip range with a leading zero" "198.18.0.0/16" "$(fake_ip_net)"
+printf "dns:\n  enhanced-mode: fake-ip\n  fake-ip-range: 10.1.2.3/32\n" > "$MIHOMO_CONF"
+eq "fake-ip range /32" "10.1.2.3/32" "$(fake_ip_net)"
+printf "dns:\n  enhanced-mode: redir-host\n" > "$MIHOMO_CONF"
+router_proxy=0; router_bypass_user=""; router_bypass_cgroup=""; tproxy_port=""
+bypass_net="0.0.0.0/8 10.0.0.0/8 127.0.0.0/8 192.168.0.0/16"
+
 # kill switch: the LAN cut off from everything but the LAN
 lan_device=br-lan; resolve_devices
 apply_block
