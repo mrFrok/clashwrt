@@ -26,6 +26,10 @@ config_get MIHOMO_DIR config mihomo_dir /etc/mihomo
 config_get LIST_SUBDIR config list_subdir lst
 config_get API_PORT config api_port 9090
 
+# The list directory is a single directory name under mihomo_dir; a value
+# with slashes or dots could step outside it.
+case "$LIST_SUBDIR" in ''|*/*|.*|*..*) LIST_SUBDIR=lst ;; esac
+
 BASE="$MIHOMO_DIR/$LIST_SUBDIR"
 CONF="$MIHOMO_DIR/config.yaml"
 
@@ -51,7 +55,7 @@ do_list() {
 	# name<TAB>bytes<TAB>lines -- enough for the page to render a table
 	local f lines
 	for f in "$BASE"/*; do
-		[ -f "$f" ] || continue
+		[ -f "$f" ] && [ ! -L "$f" ] || continue
 		lines="$(grep -c '' "$f" 2>/dev/null)" || true
 		[ -n "$lines" ] || lines=0
 		printf '%s\t%s\t%s\n' \
@@ -63,22 +67,27 @@ do_list() {
 
 do_read() {
 	check_name "$1"
-	[ -f "$BASE/$1" ] || die "no such file: $1"
+	[ -f "$BASE/$1" ] && [ ! -L "$BASE/$1" ] || die "no such file: $1"
 	cat "$BASE/$1"
 }
 
 do_save() {
 	check_name "$1"
 	[ -f "$STAGING" ] && [ ! -L "$STAGING" ] || die "nothing staged at $STAGING"
+	[ ! -L "$BASE/$1" ] || die "refusing to replace a symlink: $BASE/$1"
 	mkdir -p "$BASE"
-	cat "$STAGING" > "$BASE/$1" || die "could not save $BASE/$1"
+	local tmp="$BASE/.$1.$$"
+	cat "$STAGING" > "$tmp" && mv -f "$tmp" "$BASE/$1" || {
+		rm -f "$tmp"
+		die "could not save $BASE/$1"
+	}
 	rm -f "$STAGING"
 	echo "saved $BASE/$1"
 }
 
 do_delete() {
 	check_name "$1"
-	[ -f "$BASE/$1" ] || die "no such file: $1"
+	[ -f "$BASE/$1" ] && [ ! -L "$BASE/$1" ] || die "no such file: $1"
 	rm -f "$BASE/$1"
 	echo "deleted $1"
 }

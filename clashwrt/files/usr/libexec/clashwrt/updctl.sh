@@ -1635,13 +1635,18 @@ do_self_update() {
 	script="$dir/install.sh"
 	runner="$dir/run.sh"
 
-	cw_curl -sSL --fail --proto '=https' -m 120 -o "$script" "$url" || die "could not download $url"
-	[ -s "$script" ] || die "the downloaded installer is empty"
+	if ! cw_curl -sSL --fail --proto '=https' -m 120 -o "$script" "$url"; then
+		rm -rf "$dir"
+		die "could not download $url"
+	fi
+	[ -s "$script" ] || { rm -rf "$dir"; die "the downloaded installer is empty"; }
 
 	# A truncated or redirected download would otherwise be executed as far
 	# as it goes, part-way through replacing the installation.
-	head -n 20 "$script" | grep -q 'One-shot installer for clashwrt' \
-		|| die "what came back from $url is not the clashwrt installer"
+	if ! head -n 20 "$script" | grep -q 'One-shot installer for clashwrt'; then
+		rm -rf "$dir"
+		die "what came back from $url is not the clashwrt installer"
+	fi
 	if [ -n "$sha" ]; then
 		[ "$(sha256_of "$script")" = "$sha" ] ||
 			{ rm -rf "$dir"; die "SHA-256 mismatch for $url; nothing was run"; }
@@ -1653,14 +1658,23 @@ do_self_update() {
 	# The core is updated by its own button. Bundling it here would make one
 	# button do two unrelated things, and hide a failed core download behind
 	# a successful reinstall.
+	shell_quote() {
+		printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"
+	}
+	local q_dir q_script q_src
+	q_dir="$(shell_quote "$dir")"
+	q_script="$(shell_quote "$script")"
+	q_src="$(shell_quote "$src")"
 	cat > "$runner" <<RUNNER
 #!/bin/sh
+dir=$q_dir
+trap 'rm -rf "\$dir"' EXIT
 echo "=== clashwrt update started \$(date -u '+%Y-%m-%d %H:%M:%SZ') ==="
-SKIP_CORE=1 REPO_URL='$src' sh '$script'
+SKIP_CORE=1 REPO_URL=$q_src sh $q_script
 _rc=\$?
 echo
 echo "=== clashwrt update finished, rc=\$_rc ==="
-rm -rf '$dir'
+exit \$_rc
 RUNNER
 	chmod +x "$runner"
 

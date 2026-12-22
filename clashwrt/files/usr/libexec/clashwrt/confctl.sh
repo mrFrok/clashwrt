@@ -303,8 +303,11 @@ do_restore() {
 	local src="$BACKUP_DIR/$which"
 	[ -f "$src" ] && [ ! -L "$src" ] || die "no such backup: $which"
 	# staged through a new file of its own rather than the shared name in /tmp
+	local tmp
+	tmp="$(mktemp /tmp/clashwrt-staged.XXXXXX)" || die "could not create a temporary file"
+	cp "$src" "$tmp" || { rm -f "$tmp"; die "could not stage $which"; }
 	rm -f "$STAGING"
-	cp "$src" "$STAGING.$$" && mv -f "$STAGING.$$" "$STAGING" || die "could not stage $which"
+	mv -f "$tmp" "$STAGING" || { rm -f "$tmp"; die "could not stage $which"; }
 	do_apply
 }
 
@@ -361,6 +364,7 @@ IMPORT_FILE="/tmp/clashwrt-settings-restore.tar.gz"
 do_export() {
 	local dir lists
 	config_get lists config list_subdir lst
+	case "$lists" in ''|*/*|.*|*..*) lists=lst ;; esac
 	dir="$(mktemp -d /tmp/clashwrt-export.XXXXXX)" || die "cannot create a temporary directory"
 	mkdir -p "$dir/settings/lists"
 	cp /etc/config/clashwrt "$dir/settings/clashwrt.uci" || { rm -rf "$dir"; die "cannot read /etc/config/clashwrt"; }

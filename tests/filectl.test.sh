@@ -67,4 +67,22 @@ out="$(F reload kinopub)"
 grep -qx 'http://127.0.0.1:9100/providers/rules/kinopub' "$LOG" && pass "missing external-controller falls back to UCI api_port" || fail "missing external-controller falls back to UCI api_port ($(cat "$LOG"))"
 grep -qx 'Authorization: Bearer ' "$LOG" && fail "no secret: no Authorization header" || pass "no secret: no Authorization header"
 
+# symlinks in the list directory are neither read, written nor deleted
+printf 'target\n' > "$TMP/target.txt"
+ln -s "$TMP/target.txt" "$TMP/mihomo/lst/link.txt"
+out="$(F read link.txt)"; rc=$?
+[ "$rc" -ne 0 ] && pass "reading a symlink is refused" || fail "reading a symlink is refused ($out)"
+out="$(F list)"
+case "$out" in *link.txt*) fail "list hides symlinks" ;; *) pass "list hides symlinks" ;; esac
+printf 'new\n' > "$TMP/staging"
+out="$(F save link.txt)"; rc=$?
+[ "$rc" -ne 0 ] && [ "$(cat "$TMP/target.txt")" = target ] && pass "saving through a symlink is refused" || fail "saving through a symlink is refused ($out)"
+out="$(F delete link.txt)"; rc=$?
+[ "$rc" -ne 0 ] && [ -L "$TMP/mihomo/lst/link.txt" ] && pass "deleting a symlink is refused" || fail "deleting a symlink is refused ($out)"
+rm -f "$TMP/mihomo/lst/link.txt" "$TMP/target.txt"
+
+# list_subdir cannot step outside mihomo_dir
+UCI set clashwrt.config.list_subdir=../../outside
+eq "list_subdir traversal falls back to lst" "$TMP/mihomo/lst" "$(F dir)"
+
 finish
