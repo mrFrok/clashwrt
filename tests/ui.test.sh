@@ -41,6 +41,11 @@ eq "and labelled" "yacd" "$(U current)"
 
 out="$(U store gz)"
 linked && [ -s "$TMP/store/ui.tar.gz" ] && pass "gz: packed on flash, served from RAM" || fail "gz: packed on flash, served from RAM ($out)"
+out="$(U store gz)"
+case "$out" in *"already kept as 'gz'"*) pass "storing the active mode is a no-op" ;; *) fail "storing the active mode is a no-op ($out)" ;; esac
+rm -f "$TMP/store/ui.tar.gz"
+out="$(U store gz)"
+linked && [ -s "$TMP/store/ui.tar.gz" ] && pass "a missing archive is packed again" || fail "a missing archive is packed again ($out)"
 reboot; out="$(U prepare)"
 linked && pass "gz: unpacked again after a reboot" || fail "gz: unpacked again after a reboot ($out)"
 eq "and still labelled" "yacd" "$(U current)"

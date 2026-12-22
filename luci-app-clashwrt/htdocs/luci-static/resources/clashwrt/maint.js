@@ -211,7 +211,8 @@ function buildStatus(statusText) {
 			b.disabled = true;
 			dom.content(actionOut(), E('em', {}, _('Restarting mihomo…')));
 			fs.exec('/etc/init.d/mihomo', ['restart']).then(function (res) {
-				report(true, (res.stdout || '') + (res.stderr || '') || _('mihomo restarted.'));
+				var text = (res.stdout || '') + (res.stderr || '');
+				report(res.code === 0, text || (res.code === 0 ? _('mihomo restarted.') : _('No output.')));
 			}).catch(function (e) {
 				report(false, power.describe(e));
 			}).finally(function () {
@@ -295,6 +296,7 @@ function buildUpdates() {
 
 	function loadCore() {
 		return fs.exec(UPDCTL, ['core-status']).then(function (res) {
+			if (res.code !== 0) throw new Error(power.describe(res));
 			var st = power.parseStatus(res.stdout || '');
 			dom.content(coreVer, [
 				/* the core may be meow-openwrt (Settings -> Storage) */
@@ -317,6 +319,7 @@ function buildUpdates() {
 
 	function loadSelf() {
 		return fs.exec(UPDCTL, ['self-status']).then(function (res) {
+			if (res.code !== 0) throw new Error(power.describe(res));
 			var st = power.parseStatus(res.stdout || '');
 			var have = shortId(st['installed']);
 			var want = shortId(st['latest']);
@@ -380,6 +383,7 @@ function buildUpdates() {
 		logBox.style.display = '';
 		timer = window.setInterval(function () {
 			fs.exec(UPDCTL, ['log']).then(function (res) {
+				if (res.code !== 0) throw new Error(power.describe(res));
 				var text = (res.stdout || '') + (res.stderr || '');
 				misses = 0;
 				dom.content(logBox, [ text ]);
@@ -476,12 +480,13 @@ function buildSplit() {
 	}
 
 	fs.exec('/usr/libexec/clashwrt/confctl.sh', ['read']).then(function (res) {
+		if (res.code !== 0) throw new Error(power.describe(res));
 		on = gen.detectSplit(res.stdout || '').on;
 		btn.disabled = false;
 		paint();
 	}).catch(function (e) {
 		dom.content(state, _('unknown'));
-		report(false, (e.stderr || e.message || String(e)));
+		report(false, power.describe(e));
 	});
 
 	btn.addEventListener('click', function () {
@@ -489,6 +494,7 @@ function buildSplit() {
 		dom.content(out, E('em', {}, _('Applying…')));
 
 		fs.exec('/usr/libexec/clashwrt/confctl.sh', ['read']).then(function (res) {
+			if (res.code !== 0) throw new Error(power.describe(res));
 			var cur = res.stdout || '';
 			var next = on
 				? gen.disableSplit(cur)
@@ -497,6 +503,7 @@ function buildSplit() {
 			return fs.write('/tmp/clashwrt-staging', next)
 				.then(function () { return fs.exec('/usr/libexec/clashwrt/confctl.sh', ['apply']); })
 				.then(function (r) {
+					if (r.code !== 0) throw new Error(power.describe(r));
 					on = !on;
 					paint();
 					btn.disabled = false;
@@ -504,7 +511,7 @@ function buildSplit() {
 				});
 		}).catch(function (e) {
 			btn.disabled = false;
-			report(false, (e.stdout || '') + (e.stderr || '') || String(e.message || e));
+			report(false, power.describe(e));
 		});
 	});
 

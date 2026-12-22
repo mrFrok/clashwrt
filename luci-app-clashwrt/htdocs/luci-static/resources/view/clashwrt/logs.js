@@ -155,6 +155,7 @@ return view.extend({
 
 		function loadSyslog() {
 			return fs.exec(LOGCTL, [sysKind.value, '300']).then(function (res) {
+				if (res.code !== 0) throw new Error((res.stdout || '') + (res.stderr || ''));
 				lines = (res.stdout || '').split('\n').filter(function (l) { return l.trim(); });
 				if (!lines.length) lines = [_('nothing logged yet')];
 				repaint();
@@ -171,6 +172,7 @@ return view.extend({
 			 * is perfectly healthy in a file, and that difference is otherwise
 			 * invisible and very confusing. */
 			fs.exec(LOGCTL, ['where']).then(function (r) {
+				if (r.code !== 0) throw r;
 				dom.content(sourceNote, [ _('reading from %s').format((r.stdout || '').trim() || '?') ]);
 			}).catch(function () { dom.content(sourceNote, ''); });
 

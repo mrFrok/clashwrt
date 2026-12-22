@@ -1388,7 +1388,7 @@ meow_installed() {
 		echo "$t"
 		return 0
 	fi
-	"$MEOW_BIN" -v 2>&1 | head -n1 | sed -n 's/^Meow Meta \([0-9][^[:space:]]*\).*/v\1/p'
+	"$MEOW_BIN" -v 2>&1 | head -n1 | sed -n 's/^Meow Meta v\{0,1\}\([0-9][^[:space:]]*\).*/owrt-v\1-0/p'
 }
 
 # What $1 kB of meow takes on a compressing flash. A Rust binary packs worse

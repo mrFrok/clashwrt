@@ -140,6 +140,13 @@ eq "a file the release lacks changes nothing" meow-full "$(cut -d' ' -f2 "$TMP/s
 out="$(MEOW_ARCH='' upd core-use meow)"
 case "$out" in *"no build for this router"*) pass "an unsupported arch is refused" ;; *) fail "an unsupported arch is refused ($out)" ;; esac
 
+# a hand-installed meow binary with no package/note still reports a valid tag
+rm -f "$TMP/pkg/usr/lib/opkg/info/meow-full.control" "$TMP/store/meow.note"
+eq "status: hand-installed meow uses the release tag format" "owrt-v0.29.0-0" "$(st installed)"
+printf 'Package: meow-full\nVersion: 0.29.0-1\nArchitecture: aarch64_cortex-a53\nInstalled-Size: 1\n' \
+	> "$TMP/pkg/usr/lib/opkg/info/meow-full.control"
+echo "owrt-v0.29.0-1 meow-full" > "$TMP/store/meow.note"
+
 # and back to mihomo: the package goes once mihomo is in place
 out="$(upd core-use mihomo)"
 [ -f "$TMP/core/mihomo" ] && [ ! -L "$TMP/core/mihomo" ] && cmp -s "$TMP/core/mihomo" "$TMP/srv/mihomo" &&

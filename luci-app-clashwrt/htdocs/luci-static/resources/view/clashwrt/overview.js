@@ -161,7 +161,8 @@ return view.extend({
 				setBusy(true);
 				dom.content(out, E('em', {}, _('Restarting mihomo…')));
 				fs.exec('/etc/init.d/mihomo', ['restart']).then(function (res) {
-					showResult(true, ((res.stdout || '') + (res.stderr || '')).trim() || _('mihomo restarted.'));
+					var text = ((res.stdout || '') + (res.stderr || '')).trim();
+					showResult(res.code === 0, text || (res.code === 0 ? _('mihomo restarted.') : _('No output.')));
 				}).catch(function (e) {
 					showResult(false, power.describe(e));
 				}).then(function () {
@@ -480,6 +481,7 @@ return view.extend({
 
 		function refreshBypass() {
 			return fs.exec(SETCTL, ['status']).then(function (r) {
+				if (r.code !== 0) throw new Error(power.describe(r));
 				var b = power.bypassLine((r && r.stdout) || '');
 				var label = _('Kernel bypass:') + ' ';
 				if (b.key === 'off')

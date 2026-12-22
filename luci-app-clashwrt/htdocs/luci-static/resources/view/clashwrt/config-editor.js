@@ -354,12 +354,14 @@ return view.extend({
 				busy(b, true);
 				confctl(['read'])
 					.then(function (res) {
+						if (!ok(res)) {
+							say(out, false, textOf(res));
+							return;
+						}
 						badLine = 0;
 						area.value = res.stdout || '';
 						repaint();
-						say(out, ok(res), ok(res)
-							? _('Reloaded from disk.')
-							: textOf(res));
+						say(out, true, _('Reloaded from disk.'));
 					})
 					.catch(function (e) {
 						say(out, false, textOf(e) || String(e.message || e));
@@ -462,6 +464,7 @@ return view.extend({
 
 		function reloadBackups(pick, index) {
 			return confctl(['backups']).then(function (res) {
+				if (!ok(res)) throw res;
 				setBackups(textOf(res).split('\n').filter(function (x) { return x.trim().length; }), pick, index);
 			});
 		}
@@ -489,9 +492,14 @@ return view.extend({
 				confctl(['restore', sel.value])
 					.then(function (res) {
 						say(out, ok(res), textOf(res));
-						return confctl(['read']);
+						return ok(res) ? confctl(['read']) : null;
 					})
 					.then(function (res) {
+						if (!res) return;
+						if (!ok(res)) {
+							say(out, false, textOf(res));
+							return;
+						}
 						badLine = 0;
 						area.value = res.stdout || '';
 						repaint();

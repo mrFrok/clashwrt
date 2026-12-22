@@ -4,6 +4,7 @@
 'require fs';
 'require ui';
 'require dom';
+'require clashwrt.power as power';
 
 var STAGING = '/tmp/clashwrt-staging';
 var FILECTL = '/usr/libexec/clashwrt/filectl.sh';
@@ -23,14 +24,18 @@ function say(node, ok, text) {
 	dom.content(node, E('div', {
 		'class': ok ? 'alert-message success' : 'alert-message warning',
 		'style': 'white-space:pre-wrap;margin:8px 0 0 0'
-	}, [ text ]));
+	}, [ text || (ok ? '' : _('No output.')) ]));
 }
 
 return baseclass.extend({
 	load: function () {
 		return Promise.all([
-			filectl(['list']).catch(function () { return { stdout: '' }; }),
-			filectl(['dir']).catch(function () { return { stdout: '' }; })
+			filectl(['list']).then(function (res) {
+				return res.code === 0 ? res : { stdout: '' };
+			}).catch(function () { return { stdout: '' }; }),
+			filectl(['dir']).then(function (res) {
+				return res.code === 0 ? res : { stdout: '' };
+			}).catch(function () { return { stdout: '' }; })
 		]);
 	},
 
@@ -51,13 +56,14 @@ return baseclass.extend({
 
 		function openFile(name) {
 			return filectl(['read', name]).then(function (res) {
+				if (res.code !== 0) throw new Error(power.describe(res));
 				openName = name;
 				area.value = res.stdout || '';
 				area.disabled = false;
 				dom.content(current, [ name ]);
 				dom.content(out, '');
 			}).catch(function (e) {
-				say(out, false, (e.stderr || e.stdout || String(e)));
+				say(out, false, power.describe(e));
 			});
 		}
 
@@ -67,11 +73,12 @@ return baseclass.extend({
 		 * the rows out and the columns stop lining up. */
 		function refresh() {
 			return filectl(['list']).then(function (res) {
+				if (res.code !== 0) throw new Error(power.describe(res));
 				var rows = parseList(res.stdout);
 				while (table.rows.length > 1)
 					table.deleteRow(table.rows.length - 1);
 				rows.forEach(function (f) { table.appendChild(rowFor(f)); });
-			});
+			}).catch(function (e) { say(out, false, power.describe(e)); });
 		}
 
 		function rowFor(f) {
@@ -98,6 +105,7 @@ return baseclass.extend({
 											ui.hideModal();
 											filectl(['delete', f.name])
 												.then(function (res) {
+													if (res.code !== 0) throw new Error(power.describe(res));
 													say(out, true, res.stdout || _('Deleted.'));
 													if (openName === f.name) {
 														openName = null;
@@ -107,7 +115,7 @@ return baseclass.extend({
 													}
 													return refresh();
 												})
-												.catch(function (e) { say(out, false, (e.stderr || String(e))); });
+												.catch(function (e) { say(out, false, power.describe(e)); });
 										}
 									}, _('Delete'))
 								])
@@ -157,10 +165,11 @@ return baseclass.extend({
 				fs.write(STAGING, area.value)
 					.then(function () { return filectl(['save', openName]); })
 					.then(function (res) {
+						if (res.code !== 0) throw new Error(power.describe(res));
 						say(out, true, res.stdout || _('Saved.'));
 						return refresh();
 					})
-					.catch(function (e) { say(out, false, (e.stderr || e.stdout || String(e))); })
+					.catch(function (e) { say(out, false, power.describe(e)); })
 					.finally(function () { b.disabled = false; });
 			}
 		}, _('Save file'));

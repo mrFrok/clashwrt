@@ -184,6 +184,7 @@ function buildStorage() {
 		} }, _('Apply'));
 		function refresh() {
 			return fs.exec(cmd, status).then(function (r) {
+				if (r.code !== 0) throw r;
 				var st = kv(r.stdout);
 				sel.value = st.store || 'flash';
 				dom.content(now, where(st));
@@ -209,6 +210,7 @@ function buildStorage() {
 		var now = E('span', {}, E('em', {}, _('checking…')));
 		function refresh() {
 			return fs.exec(UPDCTL, [ 'core-where' ]).then(function (r) {
+				if (r.code !== 0) throw r;
 				var st = kv(r.stdout);
 				var v = st.core === 'meow' ? 'meow:' + (st.profile || 'lightweight') : 'mihomo';
 				sel.value = v;
@@ -272,8 +274,10 @@ function buildOffload() {
 	}
 
 	function refresh() {
-		return fs.exec(SETCTL, ['offload']).then(function (r) { show(r.stdout || ''); })
-			.catch(function () { dom.content(state, _('unknown')); });
+		return fs.exec(SETCTL, ['offload']).then(function (r) {
+			if (r.code !== 0) throw r;
+			show(r.stdout || '');
+		}).catch(function () { dom.content(state, _('unknown')); });
 	}
 
 	var btn = E('button', {
@@ -617,6 +621,7 @@ return view.extend({
 		o.cfgvalue = function () {
 			var node = E('span', {}, [ _('checking…') ]);
 			fs.exec('/usr/libexec/clashwrt/provctl.sh', ['status']).then(function (r) {
+				if (r.code !== 0) throw r;
 				var t = ((r && r.stdout) || '').replace(/^providers:\s*/, '').trim();
 				var m = /^ram (\d+) KB/.exec(t);
 				dom.content(node, [ m ? _('in RAM, %d MB').format(Math.ceil(+m[1] / 1024))

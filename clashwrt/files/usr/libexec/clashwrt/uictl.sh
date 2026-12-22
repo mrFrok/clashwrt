@@ -286,8 +286,18 @@ do_prepare() {
 
 # Moves the dashboard installed between flash, gz and ram, without a download.
 do_store() {
-	local new="$1" src tmp why label
+	local new="$1" src tmp why label old
 	case "$new" in flash|gz|ram) ;; *) die "usage: store flash|gz|ram" ;; esac
+	old="$(ui_store)"
+	if [ "$old" = "$new" ]; then
+		case "$new" in
+			flash) [ -d "$UI_DIR" ] && [ ! -L "$UI_DIR" ] && [ -f "$UI_DIR/index.html" ] &&
+				[ ! -e "$UI_GZ" ] && [ ! -e "$UI_NOTE" ] && [ ! -e "$UI_RAM" ] ;;
+			gz) [ -L "$UI_DIR" ] && [ -s "$UI_GZ" ] && [ -f "$UI_NOTE" ] ;;
+			ram) [ -L "$UI_DIR" ] && [ ! -e "$UI_GZ" ] && [ -f "$UI_NOTE" ] ;;
+			*) false ;;
+		esac && { echo "the dashboard is already kept as '$new'"; return 0; }
+	fi
 	src=""
 	if [ -f "$UI_RAM/index.html" ]; then src="$UI_RAM"
 	elif [ -d "$UI_DIR" ] && [ ! -L "$UI_DIR" ] && [ -f "$UI_DIR/index.html" ]; then src="$UI_DIR"
