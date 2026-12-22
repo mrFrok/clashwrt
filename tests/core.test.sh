@@ -71,7 +71,13 @@ REAL_DF="$(command -v df)"
 cat > "$TMP/bin/df" <<X
 #!/bin/sh
 for a; do p="\$a"; done
-case "\$p" in "$TMP/core"*) [ -n "\$FLASH_FREE" ] && { echo "Filesystem 1K-blocks Used Available Use% Mounted on"; echo "ubi0 99999 1 \$FLASH_FREE 1% /fakeflash"; exit 0; } ;; esac
+case "\$p" in
+	"$TMP/core"*)
+		echo "Filesystem 1K-blocks Used Available Use% Mounted on"
+		if [ -n "\$FLASH_FREE" ]; then echo "ubi0 99999 1 \$FLASH_FREE 1% /fakeflash"; else echo "tmpfs 2097152 1 1048576 1% /"; fi
+		exit 0 ;;
+	"$TMP"/*) echo "Filesystem 1K-blocks Used Available Use% Mounted on"; echo "tmpfs 2097152 1 1048576 1% /"; exit 0 ;;
+esac
 exec "$REAL_DF" "\$@"
 X
 chmod +x "$TMP/bin/df"

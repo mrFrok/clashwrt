@@ -26,6 +26,13 @@ esac
 X
 printf '#!/bin/sh\nexit 1\n' > "$TMP/bin/pidof"
 printf '#!/bin/sh\necho "$1" >> "%s/init.log"\n' "$TMP" > "$TMP/init"
+# room checks read df: report a roomy tmpfs so the test does not depend on
+# how full the host's /tmp is
+cat > "$TMP/bin/df" <<'X'
+#!/bin/sh
+echo "Filesystem 1K-blocks Used Available Use% Mounted on"
+echo "tmpfs 2097152 1 1048576 1% /"
+X
 chmod +x "$TMP/bin/"* "$TMP/init"
 mem() { printf 'MemTotal: %s kB\nMemAvailable: %s kB\n' "$1" "$2" > "$TMP/meminfo"; }
 mem 524288 400000
