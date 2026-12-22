@@ -86,6 +86,7 @@ do_list() {
 # disappears on the next visit.
 neuter_service_worker() {
 	local root="$1"
+	[ -L "$root/sw.js" ] && rm -f "$root/sw.js"
 	[ -f "$root/sw.js" ] || return 0
 
 	cat > "$root/sw.js" <<'SW'
@@ -213,6 +214,7 @@ install_from() {
 	# swap in place only once the new copy is known good, so a failed
 	# download never leaves the router without a usable dashboard
 	neuter_service_worker "$root"
+	[ -L "$root/.clashwrt-source" ] && rm -f "$root/.clashwrt-source"
 	echo "$label" > "$root/.clashwrt-source"
 
 	case "$mode" in

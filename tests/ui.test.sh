@@ -53,6 +53,23 @@ echo pwn > "$TMP/evil/pwn"
 out="$(U install-url https://example/evil.tar.gz)"
 case "$out" in *"could not be extracted"*) pass "a path-traversing dashboard archive is refused" ;; *) fail "a path-traversing dashboard archive is refused ($out)" ;; esac
 served && pass "the previous dashboard is untouched" || fail "the previous dashboard is untouched"
+
+# symlinks and hard links in an archive are refused before extraction
+mkdir -p "$TMP/evil/yacd"
+echo '<html>bad</html>' > "$TMP/evil/yacd/index.html"
+ln -s /etc/passwd "$TMP/evil/yacd/link"
+tar czf "$TMP/srv/ui.tar.gz" -C "$TMP/evil" yacd
+out="$(U install-url https://example/link.tar.gz)"
+case "$out" in *"could not be extracted"*) pass "a dashboard archive with a symlink is refused" ;; *) fail "a dashboard archive with a symlink is refused ($out)" ;; esac
+served && pass "the previous dashboard is untouched after the symlink archive" || fail "the previous dashboard is untouched after the symlink archive"
+
+rm -rf "$TMP/evil"; mkdir -p "$TMP/evil/yacd"
+echo '<html>bad</html>' > "$TMP/evil/yacd/index.html"
+ln "$TMP/evil/yacd/index.html" "$TMP/evil/yacd/copy.html"
+tar czf "$TMP/srv/ui.tar.gz" -C "$TMP/evil" yacd
+out="$(U install-url https://example/link.tar.gz)"
+case "$out" in *"could not be extracted"*) pass "a dashboard archive with a hard link is refused" ;; *) fail "a dashboard archive with a hard link is refused ($out)" ;; esac
+served && pass "the previous dashboard is untouched after the hardlink archive" || fail "the previous dashboard is untouched after the hardlink archive"
 cp "$TMP/ui.good" "$TMP/srv/ui.tar.gz"
 
 out="$(U store gz)"

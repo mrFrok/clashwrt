@@ -88,8 +88,14 @@ sha256_of() {
 # Checked before extracting archives that came from elsewhere (dashboard
 # archives, settings backups).
 tar_safe() {
-	local list
+	local list kinds
 	list="$(tar -tzf "$1" 2>/dev/null)" || return 1
 	[ -n "$list" ] || return 1
-	! printf '%s\n' "$list" | grep -Eq '(^/|(^|/)\.\.(/|$))'
+	! printf '%s\n' "$list" | grep -Eq '(^/|(^|/)\.\.(/|$))' || return 1
+	# -tv lists each entry like ls -l, type first. A dashboard has no use for
+	# links or special files, and a link inside an archive could redirect a
+	# later write through it as root.
+	kinds="$(tar -tvzf "$1" 2>/dev/null)" || return 1
+	[ -n "$kinds" ] || return 1
+	! printf '%s\n' "$kinds" | awk 'substr($0, 1, 1) != "-" && substr($0, 1, 1) != "d" { bad = 1 } END { exit !bad }'
 }
