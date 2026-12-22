@@ -222,14 +222,14 @@ function buildStorage() {
 			applyArgs: function (v) { return [ 'core-use' ].concat(v.split(':')); },
 			statusArgs: [ 'core-where' ],
 			fromStatus: function (st) {
-				var profile = st.profile || 'lightweight';
+				var profile = st.profile || 'full';
 				return {
 					value: st.core === 'meow' ? 'meow:' + profile : 'mihomo',
 					text: st.core === 'meow' ? 'meow-openwrt ' + (st.profile || '') : 'mihomo'
 				};
 			},
 			busyText: _('Downloading the core, this takes a while…'),
-			extraDescription: _('meow-openwrt is a mihomo-compatible core in Rust: the same config.yaml and API in 9–14 MB of flash and little RAM, for aarch64, ARMv7 (IPQ40xx), MT7621 and ath79. It is installed as a package and stays on flash. Nodes of a protocol the chosen build lacks load as unavailable.')
+			extraDescription: _('meow-openwrt is recommended for new installs: it uses less flash and RAM than mihomo, with the same config.yaml and API. Existing installs keep their core unless you change it here.')
 		}),
 		storageRow({
 			title: _('mihomo core'),

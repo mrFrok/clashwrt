@@ -233,11 +233,13 @@ case "$_fs" in overlay\ *)
 	_fs="$(awk -v m="$_mp" '$2 == m { t = $3 " " $4 } END { print t }' /proc/mounts 2>/dev/null)"
 	;;
 esac
-# meow-openwrt's profiles unpacked (the biggest arch, mipsel), plus a margin;
-# a Rust binary packs worse than Go's, so three quarters on such a flash
-MEOW_TINY_KB=9728
-MEOW_LIGHT_KB=10240
-MEOW_FULL_KB=15360
+# meow-openwrt's profiles unpacked. Current releases (v0.32): tiny up to
+# ~11 MB, lightweight ~12 MB, full ~16.5 MB on the biggest arch, plus about
+# 1 MB margin. A Rust binary packs worse than Go's, so three quarters on a
+# compressing flash.
+MEOW_TINY_KB=12288
+MEOW_LIGHT_KB=13312
+MEOW_FULL_KB=17408
 case "$_fs" in *compr=none*) ;; ubifs\ *|jffs2\ *)
 	CORE_MIN_KB=$((CORE_MIN_KB * 3 / 5)); CORE_EST_KB=$((CORE_EST_KB * 3 / 5))
 	MEOW_TINY_KB=$((MEOW_TINY_KB * 3 / 4)); MEOW_LIGHT_KB=$((MEOW_LIGHT_KB * 3 / 4)); MEOW_FULL_KB=$((MEOW_FULL_KB * 3 / 4)) ;;
@@ -280,17 +282,24 @@ CHANNEL="$CUR_CHANNEL"
 	"release|$(t 'the latest release (checked against its SHA-256)' 'последний релиз (с проверкой SHA-256)')" \
 	"main|$(t 'the development branch (newest, unchecked)' 'ветка разработки (самое новое, без проверки)')")"
 
-# Which core. mihomo where it fits on flash; meow-openwrt, a fifth of its
-# size, where it does not and meow has a build. Asked in the quick mode too,
-# like where the core goes: it is the program that carries all the traffic.
-CORE_TYPE=mihomo
-MEOW_PROFILE=""
-if [ "$SKIP_CORE" != 1 ]; then
+# Which core. meow-openwrt full is the default for a fresh install where it
+# has a build; mihomo stays for platforms meow does not build and for any
+# existing install, unless the user chooses another core. Asked in the quick
+# mode too, like where the core goes: it is the program that carries all the
+# traffic.
+select_core() {
+	CORE_TYPE="$CUR_TYPE"
+	MEOW_PROFILE=""
+	[ "$SKIP_CORE" != 1 ] || return 0
 	_mihomo_ok=0
 	{ [ "$FLASH_KB" -ge "$CORE_MIN_KB" ] || [ "$RAM_OK" = 1 ]; } && _mihomo_ok=1
-	_rec=mihomo
-	[ "$FLASH_KB" -lt "$CORE_MIN_KB" ] && [ "$MEOW_OK" = 1 ] && _rec=meow
-	[ "$HAVE_CORE" = 1 ] && _rec="$CUR_TYPE"
+	if [ "$HAVE_CORE" = 1 ]; then
+		_rec="$CUR_TYPE"
+	elif [ "$MEOW_OK" = 1 ]; then
+		_rec=meow
+	else
+		_rec=mihomo
+	fi
 	[ "$_rec" = meow ] && [ "$MEOW_OK" != 1 ] && _rec=mihomo
 	if [ -n "$WANT_TYPE" ]; then
 		[ "$WANT_TYPE" = meow ] && [ "$MEOW_OK" != 1 ] &&
@@ -299,33 +308,37 @@ if [ "$SKIP_CORE" != 1 ]; then
 	elif [ "$MEOW_OK" = 1 ] && [ "$_mihomo_ok" = 1 ]; then
 		CORE_TYPE="$(QUICK=0 ask "$(t 'Which proxy core?' 'Какое ядро прокси?')" "$_rec" \
 			"mihomo|$(t 'mihomo: the reference core, every protocol, about 55 MB' 'mihomo: эталонное ядро, все протоколы, около 55 МБ')" \
-			"meow|$(t 'meow-openwrt: mihomo-compatible, in Rust, 9-14 MB and little RAM; new' 'meow-openwrt: совместимо с mihomo, на Rust, 9-14 МБ и мало RAM; новое')")"
+			"meow|$(t 'meow-openwrt: mihomo-compatible, in Rust, 11-17 MB on flash and little RAM; recommended' 'meow-openwrt: совместимо с mihomo, на Rust, 11-17 МБ на флеше и мало RAM; рекомендуется')")"
 	elif [ "$MEOW_OK" = 1 ]; then
-		[ "$INTERACTIVE" = 1 ] && echo "  $(t 'mihomo does not fit on this router; installing meow-openwrt' 'mihomo не помещается на этот роутер; ставится meow-openwrt')" > /dev/tty
+		[ "$INTERACTIVE" = 1 ] && [ "$CUR_TYPE" = mihomo ] &&
+			echo "  $(t 'mihomo does not fit on this router; installing meow-openwrt' 'mihomo не помещается на этот роутер; ставится meow-openwrt')" > /dev/tty
 		CORE_TYPE=meow
-	fi
-fi
-if [ "$CORE_TYPE" = meow ]; then
-	_opts=""; _rec=""
-	[ "$FLASH_KB" -ge "$MEOW_TINY_KB" ] && { _opts="$_opts tiny"; _rec=tiny; }
-	[ "$FLASH_KB" -ge "$MEOW_LIGHT_KB" ] && { _opts="$_opts lightweight"; _rec=lightweight; }
-	[ "$FLASH_KB" -ge "$MEOW_FULL_KB" ] && _opts="$_opts full"
-	[ -n "$CUR_PROFILE" ] && [ "$CUR_TYPE" = meow ] && case " $_opts " in *" $CUR_PROFILE "*) _rec="$CUR_PROFILE" ;; esac
-	if [ -n "$WANT_PROFILE" ]; then
-		case " $_opts " in *" $WANT_PROFILE "*) ;; *) die "MEOW_PROFILE=$WANT_PROFILE does not fit: $(mb "$FLASH_KB") of flash is free" ;; esac
-		MEOW_PROFILE="$WANT_PROFILE"
 	else
-		set --
-		for _o in $_opts; do
-			case "$_o" in
-				tiny)        set -- "$@" "tiny|$(t "tiny: Trojan, VLESS (Vision, Reality), Hysteria2, about $(mb "$MEOW_TINY_KB")" "tiny: Trojan, VLESS (Vision, Reality), Hysteria2, около $(mb "$MEOW_TINY_KB" | sed 's/MB/МБ/')")" ;;
-				lightweight) set -- "$@" "lightweight|$(t "lightweight: tiny plus Shadowsocks, VMess, AnyTLS, ShadowTLS, about $(mb "$MEOW_LIGHT_KB")" "lightweight: tiny и ещё Shadowsocks, VMess, AnyTLS, ShadowTLS, около $(mb "$MEOW_LIGHT_KB" | sed 's/MB/МБ/')")" ;;
-				full)        set -- "$@" "full|$(t "full: every protocol meow has, about $(mb "$MEOW_FULL_KB")" "full: все протоколы meow, около $(mb "$MEOW_FULL_KB" | sed 's/MB/МБ/')")" ;;
-			esac
-		done
-		MEOW_PROFILE="$(ask "$(t 'Which meow-openwrt build? Nodes of a protocol it lacks load as unavailable' 'Какую сборку meow-openwrt? Узлы протоколов, которых в ней нет, будут недоступны')" "$_rec" "$@")"
+		CORE_TYPE=mihomo
 	fi
-fi
+	if [ "$CORE_TYPE" = meow ]; then
+		_opts=""; _rec=""
+		[ "$FLASH_KB" -ge "$MEOW_TINY_KB" ] && { _opts="$_opts tiny"; _rec=tiny; }
+		[ "$FLASH_KB" -ge "$MEOW_LIGHT_KB" ] && { _opts="$_opts lightweight"; _rec=lightweight; }
+		[ "$FLASH_KB" -ge "$MEOW_FULL_KB" ] && { _opts="$_opts full"; _rec=full; }
+		[ -n "$CUR_PROFILE" ] && [ "$CUR_TYPE" = meow ] && case " $_opts " in *" $CUR_PROFILE "*) _rec="$CUR_PROFILE" ;; esac
+		if [ -n "$WANT_PROFILE" ]; then
+			case " $_opts " in *" $WANT_PROFILE "*) ;; *) die "MEOW_PROFILE=$WANT_PROFILE does not fit: $(mb "$FLASH_KB") of flash is free" ;; esac
+			MEOW_PROFILE="$WANT_PROFILE"
+		else
+			set --
+			for _o in $_opts; do
+				case "$_o" in
+					tiny)        set -- "$@" "tiny|$(t "tiny: Trojan, VLESS (Vision, Reality), Hysteria2, about $(mb "$MEOW_TINY_KB")" "tiny: Trojan, VLESS (Vision, Reality), Hysteria2, около $(mb "$MEOW_TINY_KB" | sed 's/MB/МБ/')")" ;;
+					lightweight) set -- "$@" "lightweight|$(t "lightweight: tiny plus Shadowsocks, VMess, AnyTLS, ShadowTLS, about $(mb "$MEOW_LIGHT_KB")" "lightweight: tiny и ещё Shadowsocks, VMess, AnyTLS, ShadowTLS, около $(mb "$MEOW_LIGHT_KB" | sed 's/MB/МБ/')")" ;;
+					full)        set -- "$@" "full|$(t "full: every protocol meow has, about $(mb "$MEOW_FULL_KB")" "full: все протоколы meow, около $(mb "$MEOW_FULL_KB" | sed 's/MB/МБ/')")" ;;
+				esac
+			done
+			MEOW_PROFILE="$(ask "$(t 'Which meow-openwrt build? Nodes of a protocol it lacks load as unavailable' 'Какую сборку meow-openwrt? Узлы протоколов, которых в ней нет, будут недоступны')" "$_rec" "$@")"
+		fi
+	fi
+}
+select_core
 
 # where the core goes: only what fits is offered
 CORE_UPDATE=no

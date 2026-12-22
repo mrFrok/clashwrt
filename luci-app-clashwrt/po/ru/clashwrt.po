@@ -1764,3 +1764,6 @@ msgstr "В этой конфигурации нет групп прокси."
 
 msgid "The node each group uses, picked here instead of in a web dashboard. A choice lasts until the core restarts, unless config.yaml keeps it (profile: store-selected: true)."
 msgstr "Какой узел использует каждая группа — выбор прямо здесь, без веб-дашборда. Выбор действует до перезапуска ядра, если config.yaml его не сохраняет (profile: store-selected: true)."
+
+msgid "meow-openwrt is recommended for new installs: it uses less flash and RAM than mihomo, with the same config.yaml and API. Existing installs keep their core unless you change it here."
+msgstr "meow-openwrt рекомендуется для новых установок: он занимает меньше флеша и RAM, чем mihomo, с тем же config.yaml и API. Существующие установки сохраняют своё ядро, если вы не измените его здесь."

@@ -45,7 +45,8 @@ return view.extend({
 	load: function () {
 		return Promise.all([
 			uci.load('clashwrt'),
-			fs.exec(shared.CONFCTL, ['read']).catch(function () { return null; })
+			fs.exec(shared.CONFCTL, ['read']).catch(function () { return null; }),
+			fs.exec(shared.UPDCTL, ['meow-arch']).catch(function () { return { code: 1 }; })
 		]);
 	},
 
@@ -278,6 +279,18 @@ return view.extend({
 		var meowCore = uci.get('clashwrt', 'config', 'core_type') === 'meow';
 		if (meowCore)
 			MODES.auto_redirect = _('The core captures by itself (meow-openwrt)');
+		var meowSupported = !!(data && data[2] && data[2].code === 0);
+		var curCoreType = uci.get('clashwrt', 'config', 'core_type') || 'mihomo';
+		var curCoreProfile = uci.get('clashwrt', 'config', 'core_profile') || 'full';
+		if (['tiny', 'lightweight', 'full'].indexOf(curCoreProfile) < 0) curCoreProfile = 'full';
+		var showMeow = meowSupported || curCoreType === 'meow';
+		var coreSel = E('select', { 'class': 'cbi-input-select' }, [
+			E('option', { 'value': 'mihomo' }, [ _('mihomo') ]),
+			showMeow ? E('option', { 'value': 'meow:full' }, [ _('meow-openwrt full: every protocol') ]) : '',
+			showMeow ? E('option', { 'value': 'meow:lightweight' }, [ _('meow-openwrt: tiny plus Shadowsocks, VMess, AnyTLS') ]) : '',
+			showMeow ? E('option', { 'value': 'meow:tiny' }, [ _('meow-openwrt tiny: Trojan, VLESS, Hysteria2') ]) : ''
+		]);
+		coreSel.value = curCoreType === 'meow' ? 'meow:' + curCoreProfile : 'mihomo';
 		var modeSel = E('select', { 'class': 'cbi-input-select' }, Object.keys(MODES).map(function (k) {
 			return E('option', { 'value': k }, MODES[k]);
 		}));
@@ -483,7 +496,33 @@ return view.extend({
 			if (aiCb.checked) scanCountries(false);
 		});
 		modeSel.addEventListener('change', function () { if (cur === 3) refreshSummary(); });
+		coreSel.addEventListener('change', function () {
+			if (coreSel.value === 'mihomo' && modeSel.value === 'auto_redirect')
+				modeSel.value = 'auto';
+			if (cur === 3) refreshSummary();
+		});
 
+		function selectedCore() {
+			var v = coreSel.value;
+			var p = v.split(':');
+			return { type: p[0], profile: p[1] || '' };
+		}
+		function coreChanged() {
+			var curType = uci.get('clashwrt', 'config', 'core_type') || 'mihomo';
+			var curProfile = uci.get('clashwrt', 'config', 'core_profile') || 'full';
+			var sel = selectedCore();
+			return sel.type !== curType || (sel.type === 'meow' && sel.profile !== curProfile);
+		}
+		function switchCore(log) {
+			if (!coreChanged()) return Promise.resolve();
+			var sel = selectedCore();
+			var args = sel.type === 'meow' ? [ 'core-use', 'meow', sel.profile ] : [ 'core-use', 'mihomo' ];
+			if (log) log(_('Downloading the core, this takes a while…'));
+			return fs.exec(shared.UPDCTL, args).then(function (r) {
+				if (r.code !== 0) throw new Error((r.stdout || '') + (r.stderr || '') || _('No output.'));
+				return uci.load('clashwrt');
+			});
+		}
 		function collect() {
 			var sets = Object.keys(setBoxes).filter(function (k) { return setBoxes[k].checked; });
 			return {
@@ -639,7 +678,6 @@ return view.extend({
 					shared.say(out, false, _('Add a subscription URL or at least one working node link first.'));
 					return;
 				}
-				var text = preview.value || gen.generate(buildOptions(ans));
 				ui.showModal(_('Replace configuration'), [
 					E('p', {}, _('This replaces mihomo\'s config.yaml. The current one is backed up first, and nothing is installed unless mihomo accepts the new file.')),
 					E('div', { 'class': 'right' }, [
@@ -651,11 +689,17 @@ return view.extend({
 								ui.hideModal();
 								b.disabled = true;
 								dom.content(out, E('em', {}, _('Applying…')));
-								saveAnswers(ans)
-									.then(function () { return fs.write(shared.STAGING, text); })
-									.then(function () { return fs.exec(shared.CONFCTL, ['apply']); })
-									.then(function (res) { shared.say(out, res.code === 0, (res.stdout || '') + (res.stderr || '')); })
-									.catch(function (e) { shared.say(out, false, (e.stdout || '') + (e.stderr || '') || String(e)); })
+								if (coreSel.value === 'mihomo' && modeSel.value === 'auto_redirect') modeSel.value = 'auto';
+								switchCore()
+									.then(function () {
+										ans = collect();
+										var text = gen.generate(buildOptions(ans));
+										return saveAnswers(ans)
+											.then(function () { return fs.write(shared.STAGING, text); })
+											.then(function () { return fs.exec(shared.CONFCTL, ['apply']); })
+											.then(function (res) { shared.say(out, res.code === 0, (res.stdout || '') + (res.stderr || '')); });
+									})
+									.catch(function (e) { shared.say(out, false, (e.stdout || '') + (e.stderr || '') || String(e.message || e)); })
 									.finally(function () { b.disabled = false; });
 							}
 						}, _('Replace and apply'))
@@ -778,6 +822,7 @@ return view.extend({
 					: _('through one server')),
 				ans.extraDomains.length ? row(_('Sites'), _('%d, to %s').format(ans.extraDomains.length, ans.extraGroup)) : '',
 				row(_('DNS'), dnsTitle(ans)),
+				row(_('Proxy core'), coreSel.options[coreSel.selectedIndex] ? coreSel.options[coreSel.selectedIndex].text : coreSel.value),
 				row(_('Interception'), MODES[modeSel.value])
 			]);
 		}
@@ -850,7 +895,9 @@ return view.extend({
 
 			btn.disabled = true;
 			dom.content(mainOut, lines);
-			pickMode(log)
+			if (coreSel.value === 'mihomo' && modeSel.value === 'auto_redirect') modeSel.value = 'auto';
+			switchCore(log)
+				.then(function () { return pickMode(log); })
 				/* the country list may still be on its way from the subscription */
 				.then(function () { return aiCb.checked ? scanCountries(false) : null; })
 				.then(function () { ans = collect(); log(_('Saving your answers…')); return saveAnswers(ans); })
@@ -964,6 +1011,9 @@ return view.extend({
 			]),
 
 			step(2, titles[1], _('Choose what goes through the VPN. The defaults suit most people.'), [
+				label(_('Proxy core'), _('meow-openwrt is recommended for new installs: it uses less flash and RAM than mihomo, with the same config.yaml and API. Existing installs keep their core unless you change it here.')),
+				coreSel,
+
 				label(_('Routing strategy')),
 				routeSel,
 

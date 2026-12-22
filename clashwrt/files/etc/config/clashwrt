@@ -82,6 +82,10 @@ config clashwrt 'config'
 	# through dnsmasq's nftset=, which needs dnsmasq-full); with 'exclude',
 	# the addresses they send DIRECT. bypass_set_source 'config' uses only
 	# this, with nothing downloaded.
+	# Extra ports that are never intercepted (mihomo/DNS/API ports are
+	# excluded automatically). Useful for a local service on the router.
+	# list extra_ports '8080'
+	# option bypass_set_max_domains '20000'
 	option bypass_set_from_config '1'
 
 	list bypass_net '0.0.0.0/8'
@@ -151,13 +155,21 @@ config clashwrt 'config'
 	# not installed. '0' installs one GitHub gives no digest for (old releases).
 	option core_verify '1'
 
-	# Where the mihomo core and the web dashboard are kept between boots:
+	# Where the proxy core and the web dashboard are kept between boots:
 	# 'flash', 'gz' (packed on flash, unpacked into RAM at boot) or 'ram'
 	# (downloaded again at every boot). Change them from Settings -> Storage
 	# or with 'updctl.sh core-store' / 'uictl.sh store', which move the files;
 	# editing them here alone does not.
 	option core_store 'flash'
 	option ui_store 'flash'
+
+	# Which core ClashWrt installs and uses: meow-openwrt (recommended, and
+	# the default for a new install) or mihomo. core_profile chooses the
+	# meow-openwrt build: full (default), lightweight or tiny. Both are
+	# written when a core is installed; a config upgraded from an older
+	# version without these options keeps using mihomo.
+	option core_type 'meow'
+	option core_profile 'full'
 
 	# Soft memory ceiling for mihomo's Go runtime: 'auto' (by the router's
 	# RAM), 'off', or a number of MB. Applies when mihomo restarts.

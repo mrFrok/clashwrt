@@ -64,8 +64,10 @@ var uci = {
 var dom = { content: function (n, k) { n.children = []; if (n.tagName === 'select') { n.options = []; n.value = ''; } n.append(k); } };
 var gen = L.gen();
 var modals = [];
+var calls = [];
 var fsStub = {
 	exec: function (cmd, args) {
+		calls.push(args || []);
 		if (args && args[0] === 'subfetch')
 			return Promise.resolve({ code: 0, stdout: SUB });
 		return Promise.resolve({ code: 0, stdout: '' });
@@ -114,7 +116,28 @@ t('the installer placeholder does not pin its old DNS in the wizard', function (
 	assert.strictEqual(sel.value, gen.DEFAULT_DNS);
 });
 
-var page = view.render([ null, { code: 0, stdout: '# Placeholder written by the clashwrt installer.\nmode: rule\n' } ]);
+t('a supported fresh install defaults the wizard core to meow full', function () {
+	store.config = store.config || {};
+	store.config.core_type = 'meow';
+	store.config.core_profile = 'full';
+	var p = view.render([ null, { code: 0, stdout: '# Placeholder written by the clashwrt installer.\nmode: rule\n' }, { code: 0, stdout: 'aarch64_generic' } ]);
+	var sel = p.find(function (e) {
+		return e.tagName === 'select' && e.options.some(function (o) { return o.value === 'meow:full'; });
+	})[0];
+	assert.ok(sel, 'core selector offers meow');
+	assert.strictEqual(sel.value, 'meow:full');
+	delete store.config.core_type;
+	delete store.config.core_profile;
+});
+
+t('an unsupported platform hides the meow core choices', function () {
+	var p = view.render([ null, { code: 0, stdout: '# Placeholder written by the clashwrt installer.\nmode: rule\n' }, { code: 1, stderr: 'no build' } ]);
+	assert.ok(!p.find(function (e) {
+		return e.tagName === 'select' && e.options.some(function (o) { return o.value === 'meow:full'; });
+	}).length);
+});
+
+var page = view.render([ null, { code: 0, stdout: '# Placeholder written by the clashwrt installer.\nmode: rule\n' }, { code: 0, stdout: 'aarch64_generic' } ]);
 var steps = page.find(function (e) { return e.attrs['data-step']; });
 var shown = function () { return steps.filter(function (s) { return s.style.display !== 'none'; }).map(function (s) { return s.attrs['data-step']; }); };
 var btn = function (label) { return page.find(function (e) { return e.tagName === 'button' && e.text() === label; }); };
@@ -158,10 +181,16 @@ var aiSel = page.find(function (e) { return e.tagName === 'select' && e.options.
 /* the one button, end to end, with every call answering well */
 global.window.setTimeout = function (f) { return setTimeout(f, 0); };
 global.window.fetch = function () { return Promise.resolve({ ok: true, json: function () { return { delay: 48 }; } }); };
+var coreSel = page.find(function (e) {
+	return e.tagName === 'select' && e.options.some(function (o) { return o.value === 'meow:full'; });
+})[0];
+coreSel.value = 'meow:full';
 click(btn('Next')[1]);
 click(btn('Apply and switch on')[0]);
 setTimeout(function () {
-	t('Apply and switch on: tests the mode once, applies, switches on, checks', function () {
+	t('Apply and switch on: switches core, tests the mode once, applies, switches on, checks', function () {
+		assert.ok(calls.some(function (a) { return a[0] === 'core-use' && a[1] === 'meow' && a[2] === 'full'; }),
+			'the selected core is installed');
 		/* the stand-in selftest says nothing about TPROXY: the safe mode, kept */
 		assert.strictEqual(store.config.mode_auto, 'redirect_tun');
 		assert.strictEqual(store.config.mode, 'redirect_tun');
