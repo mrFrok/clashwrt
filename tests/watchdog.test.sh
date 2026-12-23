@@ -69,6 +69,11 @@ probe_proxy
 eq "probe_proxy fails when every probe URL is marked dead" "fail" "$PROBE_PX"
 unset WANT_DEAD
 
+# Go JSON HTML-escapes &, < and > in the URL map key
+curl() { printf '%s\n' '{"extra":{"https://example.test/generate_204?a=1\u0026b=2":{"alive":false,"history":[]}}}'; }
+eq "api_url_alive matches a JSON-escaped query URL" "false" \
+	"$(api_url_alive Proxy 'https://example.test/generate_204?a=1&b=2')"
+
 # ---- tick ----
 FLAG="$CLASHWRT_RUNDIR/autobypass"
 now() { echo "$T_NOW"; }

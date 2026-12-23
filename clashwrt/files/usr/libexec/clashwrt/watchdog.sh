@@ -131,9 +131,22 @@ api_url_alive() {
 	base="$(api_base_url "$CONF" "$api_port")"
 	curl -s -m "$((TIMEOUT + 3))" ${secret:+-H "Authorization: Bearer $secret"} \
 		"$base/proxies/$(urlenc "$g")" 2>/dev/null |
-		awk -v k="\"$u\":" '
+		awk -v u="$u" '
+			function jesc(t, out, i, c) {
+				for (i = 1; i <= length(t); i++) {
+					c = substr(t, i, 1)
+					if (c == "&") out = out "\\u0026"
+					else if (c == "<") out = out "\\u003c"
+					else if (c == ">") out = out "\\u003e"
+					else if (c == "\\") out = out "\\\\"
+					else if (c == "\"") out = out "\\\""
+					else out = out c
+				}
+				return "\"" out "\":"
+			}
 			{ s = s $0 }
 			END {
+				k = jesc(u)
 				i = index(s, k)
 				if (i == 0) exit
 				s = substr(s, i + length(k))
