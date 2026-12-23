@@ -121,6 +121,31 @@ detect_group() {
 	echo "$g"
 }
 
+# mihomo answers the delay API with 200 and a delay even when the target
+# status does not match expected=204 (it only marks that URL's state dead);
+# meow returns 503. After a 200, ask for the URL's alive state and reject a
+# false value; an unknown/older response shape stays accepted.
+api_url_alive() {
+	local g="$1" u="$2" secret base
+	secret="$(api_secret "$CONF")"
+	base="$(api_base_url "$CONF" "$api_port")"
+	curl -s -m "$((TIMEOUT + 3))" ${secret:+-H "Authorization: Bearer $secret"} \
+		"$base/proxies/$(urlenc "$g")" 2>/dev/null |
+		awk -v k="\"$u\":" '
+			{ s = s $0 }
+			END {
+				i = index(s, k)
+				if (i == 0) exit
+				s = substr(s, i + length(k))
+				sub(/^[ \t\r\n]*\{[ \t\r\n]*/, "", s)
+				if (match(s, /^"alive"[ \t\r\n]*:[ \t\r\n]*(true|false)/)) {
+					v = substr(s, RSTART, RLENGTH)
+					sub(/.*:[ \t\r\n]*/, "", v)
+					print v
+				}
+			}'
+}
+
 # One delay request to mihomo. Prints the HTTP status (000 when nothing
 # answered) and, on a separate first line, the body.
 api_delay() {
@@ -146,6 +171,10 @@ probe_proxy() {
 		body="$(echo "$out" | sed '$d')"
 		case "$code" in
 			200)
+				if [ "$(api_url_alive "$GROUP" "$u")" = false ]; then
+					PROBE_WHY="no 204 through '$GROUP' (test URL marked dead)"
+					continue
+				fi
 				PROBE_PX="ok"
 				PROBE_DELAY="$(echo "$body" | sed -n 's/.*"delay":[[:space:]]*\([0-9]*\).*/\1/p')"
 				PROBE_WHY=""

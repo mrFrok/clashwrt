@@ -43,6 +43,32 @@ probe_wan && pass "probe_wan falls back to Cloudflare when Google redirects" || 
 ctl_get() { echo 302; }
 probe_wan && fail "a captive redirect is not a healthy WAN" || pass "a captive redirect is not a healthy WAN"
 
+# real probe_proxy: mihomo's 200 + delay is rejected when the URL state is dead
+CONF="$TMP/probe-conf.yaml"
+printf 'rules:\n  - MATCH,Proxy\n' > "$CONF"
+api_port=9090; TIMEOUT=5; urls="$DEFAULT_URLS"; group_cfg=""
+curl() {
+	for a; do u="$a"; done
+	case "$u" in
+		*/delay?url=*%67%6f%6f%67%6c%65*) printf '{"delay":10}\n200' ;;
+		*/delay?url=*%63%6c%6f%75%64%66%6c%61%72%65*) printf '{"delay":20}\n200' ;;
+		*/proxies/*)
+			if [ "$WANT_DEAD" = both ]; then
+				printf '{"alive":true,"extra":{"https://www.google.com/generate_204":{"alive":false,"history":[]},"https://cp.cloudflare.com/generate_204":{"alive":false,"history":[]}}}\n'
+			else
+				printf '{"alive":true,"extra":{"https://www.google.com/generate_204":{"alive":false,"history":[]},"https://cp.cloudflare.com/generate_204":{"alive":true,"history":[]}}}\n'
+			fi ;;
+		*) printf '\n000' ;;
+	esac
+}
+probe_proxy
+eq "probe_proxy rejects a 200 whose target URL is marked dead" "ok" "$PROBE_PX"
+eq "and uses the fallback URL delay" "20" "$PROBE_DELAY"
+WANT_DEAD=both
+probe_proxy
+eq "probe_proxy fails when every probe URL is marked dead" "fail" "$PROBE_PX"
+unset WANT_DEAD
+
 # ---- tick ----
 FLAG="$CLASHWRT_RUNDIR/autobypass"
 now() { echo "$T_NOW"; }
