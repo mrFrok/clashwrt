@@ -431,9 +431,9 @@ gz_unpacked_kb() {
 	local b n dec
 	[ -n "$2" ] && [ "$2" -gt 4 ] || return 1
 	if command -v od >/dev/null 2>&1; then
-		dec=od
+		dec='od'
 	elif command -v hexdump >/dev/null 2>&1; then
-		dec=hexdump
+		dec='hexdump'
 	else
 		return 1
 	fi
