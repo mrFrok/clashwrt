@@ -21,7 +21,7 @@ var LOGCTL = '/usr/libexec/clashwrt/logctl.sh';
 var FILECTL = '/usr/libexec/clashwrt/filectl.sh';
 var APICTL = '/usr/libexec/clashwrt/apictl.sh';
 var PROVCTL = '/usr/libexec/clashwrt/provctl.sh';
-var UI_VERSION = '1.9.7';
+var UI_VERSION = '1.10.0';
 
 function say(node, ok, text) {
 	if (!text && ok) {
